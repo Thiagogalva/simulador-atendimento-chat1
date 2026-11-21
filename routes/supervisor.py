@@ -8,6 +8,7 @@ from statistics import mean
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, session, url_for, jsonify
 
 import config
+from services.calibrador_service import validar_passo_calibrado, validar_respostas_para_extrair
 from services.calibrador_service import extrair_ancoras, simular_reacao_especialista
 
 from repositories.cenario_repository import (
@@ -28,7 +29,7 @@ from repositories.operador_repository import (
 )
 from repositories.simulacao_repository import listar_simulacoes_do_operador, listar_todas_as_simulacoes
 from services.auth_service import limitador_supervisor
-from services.cenario_service import MAX_PASSOS, validar_cenario
+from services.cenario_service import MAX_PASSOS, preservar_calibracao, validar_cenario
 from services.conduta_service import REGRAS_PADRAO
 
 bp = Blueprint("supervisor", __name__, url_prefix="/supervisor")
@@ -251,6 +252,10 @@ def _formulario_cenario(cenario):
         }
 
         if not erros:
+            avisos_calibracao = []
+            if cenario is not None:  # não apaga a calibração (âncoras, desvios, respostas aceitas) ao editar
+                dados["fluxo"], avisos_calibracao = preservar_calibracao(cenario["fluxo"], dados["fluxo"])
+
             if cenario is None:
                 cenario_id = criar_cenario(dados, criado_por=g.operador["id"])
                 registrar_auditoria(g.operador["id"], f"criou o cenário \"{dados['titulo']}\"")
@@ -259,7 +264,7 @@ def _formulario_cenario(cenario):
                 atualizar_cenario(cenario_id, dados)
                 registrar_auditoria(g.operador["id"], f"editou o cenário \"{dados['titulo']}\"")
             flash("Cenário salvo. Simulações já em andamento não são afetadas.", "ok")
-            for aviso in avisos:
+            for aviso in avisos_calibracao + avisos:
                 flash(aviso, "aviso")
             return redirect(url_for("supervisor.cenarios"))
         status = 400
@@ -325,42 +330,74 @@ def calibrador_cenario(cenario_id):
     )
 
 
+def _json_ou_400():
+    dados = request.get_json(silent=True)
+    return dados if isinstance(dados, dict) else None
+
+
+def _inteiro(valor):
+    """int de verdade (True/False, textos e decimais não valem)."""
+    return valor if isinstance(valor, int) and not isinstance(valor, bool) else None
+
+
+def _erro_json(mensagem, status=400, erros=None):
+    corpo = {"erro": mensagem}
+    if erros:
+        corpo["erros"] = erros
+    return jsonify(corpo), status
+
+
 @bp.route("/calibrador/extrair-ancoras", methods=["POST"])
 @requer_supervisor
 def calibrador_extrair_ancoras():
-    dados = request.get_json(silent=True) or {}
-    respostas = dados.get("respostas", [])
-    ancoras = extrair_ancoras(respostas)
-    return jsonify({"ancoras": ancoras})
+    dados = _json_ou_400()
+    if dados is None:
+        return _erro_json("Requisição inválida.")
+    respostas, erros = validar_respostas_para_extrair(dados.get("respostas"))
+    if erros:
+        return _erro_json(erros[0], erros=erros)
+    return jsonify({"ancoras": extrair_ancoras(respostas)})
 
 
 @bp.route("/calibrador/simular-resposta", methods=["POST"])
 @requer_supervisor
 def calibrador_simular_resposta():
-    dados = request.get_json(silent=True) or {}
-    resposta_teste = dados.get("resposta_teste", "")
-    passo = dados.get("passo", {})
-    resultado = simular_reacao_especialista(resposta_teste, passo)
-    return jsonify(resultado)
+    dados = _json_ou_400()
+    if dados is None:
+        return _erro_json("Requisição inválida.")
+
+    resposta_teste = dados.get("resposta_teste")
+    if not isinstance(resposta_teste, str) or not resposta_teste.strip() or len(resposta_teste) > 1000:
+        return _erro_json("A resposta de teste deve ter texto (até 1000 caracteres).")
+
+    passo, erros = validar_passo_calibrado(dados.get("passo"))
+    if erros:
+        return _erro_json(erros[0], erros=erros)
+    return jsonify(simular_reacao_especialista(resposta_teste, passo))
 
 
 @bp.route("/calibrador/salvar-passo", methods=["POST"])
 @requer_supervisor
 def calibrador_salvar_passo():
-    dados = request.get_json(silent=True) or {}
-    cenario_id = dados.get("cenario_id")
-    passo_idx = dados.get("passo_idx")
-    passo_calibrado = dados.get("passo")
+    dados = _json_ou_400()
+    if dados is None:
+        return _erro_json("Requisição inválida.")
 
-    if cenario_id is None or passo_idx is None or not passo_calibrado:
-        return jsonify({"erro": "Dados inválidos."}), 400
+    cenario_id = _inteiro(dados.get("cenario_id"))
+    passo_idx = _inteiro(dados.get("passo_idx"))
+    if cenario_id is None or passo_idx is None:
+        return _erro_json("Cenário ou passo inválido.")
+
+    passo_calibrado, erros = validar_passo_calibrado(dados.get("passo"))
+    if erros:
+        return _erro_json("O passo não foi salvo: " + erros[0], erros=erros)
 
     cenario = buscar_cenario(cenario_id)
     if cenario is None:
-        return jsonify({"erro": "Cenário não encontrado."}), 404
+        return _erro_json("Cenário não encontrado.", 404)
 
     if passo_idx < 0 or passo_idx >= len(cenario["fluxo"]):
-        return jsonify({"erro": "Índice de passo inválido."}), 400
+        return _erro_json("Índice de passo inválido.")
 
     cenario["fluxo"][passo_idx] = passo_calibrado
     atualizar_cenario(cenario_id, cenario)

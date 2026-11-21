@@ -89,3 +89,54 @@ def validar_cenario(titulo, ordem, palavras_texto, clientes, respostas, ordem_pa
     regras = {"espera": {"ativa": bool(espera_ativa), "max": limite_espera}}
     dados = {"titulo": titulo, "ordem": ordem_valor, "palavras_criticas": palavras, "fluxo": fluxo, "regras": regras}
     return erros, avisos, dados
+
+
+# ---------------------------------------------------------------- integridade do roteiro
+
+CHAVES_CALIBRACAO = ("respostas_aceitas", "ancoras", "desvios")
+
+
+def passo_valido(passo) -> bool:
+    """O mínimo que a simulação exige de cada passo: fala do cliente e resposta esperada em texto."""
+    return (isinstance(passo, dict)
+            and isinstance(passo.get("cliente"), str) and passo["cliente"].strip() != ""
+            and isinstance(passo.get("resposta_esperada"), str) and passo["resposta_esperada"].strip() != "")
+
+
+def fluxo_valido(fluxo) -> bool:
+    return isinstance(fluxo, list) and len(fluxo) > 0 and all(passo_valido(p) for p in fluxo)
+
+
+def preservar_calibracao(fluxo_antigo: list, fluxo_novo: list):
+    """
+    O formulário comum só conhece fala do cliente e resposta esperada. Para não apagar a calibração
+    (respostas aceitas, âncoras e desvios) ao editar o cenário, copia-a para os passos novos que mantêm
+    a mesma fala do cliente (mesmo que a ordem mude). Retorna (fluxo_novo, avisos).
+    """
+    import copy
+
+    calibrados = {}
+    for passo in fluxo_antigo or []:
+        if not isinstance(passo, dict):
+            continue
+        extras = {k: passo[k] for k in CHAVES_CALIBRACAO if passo.get(k)}
+        cliente = (passo.get("cliente") or "").strip() if isinstance(passo.get("cliente"), str) else ""
+        if extras and cliente and cliente not in calibrados:
+            calibrados[cliente] = (extras, (passo.get("resposta_esperada") or "").strip())
+
+    avisos, usados = [], set()
+    for numero, passo in enumerate(fluxo_novo, start=1):
+        achado = calibrados.get(passo["cliente"])
+        if not achado:
+            continue
+        extras, resposta_antiga = achado
+        passo.update(copy.deepcopy(extras))
+        usados.add(passo["cliente"])
+        if resposta_antiga != passo["resposta_esperada"].strip():
+            avisos.append(f"Passo {numero}: a resposta esperada mudou. Revise a calibração (âncoras e desvios) no Calibrador.")
+
+    for cliente in calibrados:
+        if cliente not in usados:
+            resumo = cliente if len(cliente) <= 50 else cliente[:50] + "…"
+            avisos.append(f'A calibração do passo "{resumo}" foi removida porque a fala do cliente foi alterada ou o passo excluído.')
+    return fluxo_novo, avisos

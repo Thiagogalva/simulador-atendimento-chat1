@@ -590,3 +590,5 @@ button:active {
 
 .topbar-discreto { opacity: 0.6; font-size: 12px; }
 .topbar-discreto:hover { opacity: 1; }
+
+.etiqueta-alerta { background: #c62828; }

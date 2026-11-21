@@ -16,7 +16,7 @@
                 <td>{{ c.ordem }}</td>
                 <td><a href="{{ url_for('supervisor.cenario_editar', cenario_id=c.id) }}">{{ c.titulo }}</a></td>
                 <td>{{ c.fluxo|length }}</td>
-                <td>{{ 'Ativo' if c.ativo else 'Arquivado' }}</td>
+                <td>{{ 'Ativo' if c.ativo else 'Arquivado' }}{% if not c.valido %} <span class="etiqueta etiqueta-alerta" title="Falta a fala do cliente ou a resposta esperada em algum passo. Este cenário é ignorado nas simulações.">roteiro inválido</span>{% endif %}</td>
                 <td><time class="data-local" datetime="{{ c.atualizado_em }}">{{ c.atualizado_em }}</time></td>
                 <td class="acoes">
                     <a class="botao-pequeno" style="background:#094b84; color:white;" href="{{ url_for('supervisor.calibrador_cenario', cenario_id=c.id) }}">Calibrar</a>

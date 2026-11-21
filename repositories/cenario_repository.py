@@ -1,9 +1,11 @@
 import json
+import logging
 import random
 from datetime import datetime, timezone
 
 import config
 from database.connection import get_connection
+from services.cenario_service import fluxo_valido
 from services.conduta_service import regras_efetivas
 
 
@@ -11,11 +13,20 @@ def _agora_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _fluxo(row_json):
+    try:
+        return json.loads(row_json)
+    except (TypeError, ValueError):
+        return []
+
+
 def _para_dict(row) -> dict:
+    fluxo = _fluxo(row["fluxo_json"])
     return {
         "id": row["id"],
         "titulo": row["titulo"],
-        "fluxo": json.loads(row["fluxo_json"]),
+        "fluxo": fluxo,
+        "valido": fluxo_valido(fluxo),
         "palavras_criticas": json.loads(row["palavras_criticas_json"] or "[]"),
         "regras": regras_efetivas(json.loads(row["regras_json"]) if row["regras_json"] else None),
         "ativo": bool(row["ativo"]),
@@ -108,6 +119,10 @@ def contar_ativos() -> int:
 def cenarios_para_nova_simulacao() -> list:
     """Cenários ativos na ordem definida; com CENARIOS_POR_SIMULACAO > 0, sorteia essa quantidade."""
     ativos = listar_cenarios(apenas_ativos=True)
+    invalidos = [c["titulo"] for c in ativos if not c["valido"]]
+    if invalidos:  # um cenário quebrado não pode derrubar as simulações de todos
+        logging.getLogger(__name__).warning("Cenários ativos com roteiro inválido foram ignorados: %s", invalidos)
+    ativos = [c for c in ativos if c["valido"]]
     limite = config.CENARIOS_POR_SIMULACAO
     if limite and 0 < limite < len(ativos):
         escolhidos = random.sample(ativos, limite)
