@@ -559,6 +559,11 @@ def responder():
         if avaliacao_proc.get("desvio_disparado"):
             desvio = avaliacao_proc["desvio_disparado"]
             at["regras"]["desvio_ativo"] = desvio
+            descricao_desvio = desvio.get("descricao") or "Desvio de procedimento"
+            at["regras"].setdefault("desvios_cometidos", []).append(
+                {"id": desvio.get("id"), "descricao": descricao_desvio, "fonte": desvio.get("fonte"), "passo": etapa + 1})
+            if at["modo"] == MODO_TREINO:  # no treino mostra o motivo e a fonte; na avaliação só aparece no final
+                avisos.append("Procedimento: " + descricao_desvio + (f" (Fonte: {desvio['fonte']})" if desvio.get("fonte") else ""))
             at["tentativas_etapa"] += 1
             at["irritacao"] = min(100, at["irritacao"] + 10)
             humor_reforco = "atritado" if at["irritacao"] >= 60 else ("impaciente" if at["irritacao"] >= 30 else "calmo")

@@ -6,6 +6,7 @@ extrai automaticamente as âncoras conceituais do procedimento e gerencia desvio
 com falas de reforço do cliente simulado.
 """
 import re
+import unicodedata
 from difflib import SequenceMatcher
 from services.semantica_service import conceitos, similaridade, _radical, STOPWORDS
 from services.texto_service import normalizar_texto
@@ -54,6 +55,43 @@ def extrair_ancoras(respostas: list) -> list:
     return sorted(ancoras)
 
 
+_NUMEROS_POR_EXTENSO = {
+    "um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7,
+    "oito": 8, "nove": 9, "dez": 10, "onze": 11, "doze": 12, "quinze": 15, "vinte": 20, "trinta": 30,
+    "quarenta": 40, "sessenta": 60, "noventa": 90,
+}
+_HORAS_POR_UNIDADE = {"hora": 1, "dia": 24, "semana": 24 * 7, "mes": 24 * 30}
+_DURACAO = re.compile(
+    r"\b(\d+|" + "|".join(_NUMEROS_POR_EXTENSO) + r")\s*(hora|horas|h|dia|dias|semana|semanas|mes|meses)\b(\s+uteis)?"
+)
+
+
+def prazo_acima_do_limite(texto: str, horas_maximas: int, contexto=None, excecoes=None, aceitar_dias_uteis=False):
+    """
+    Procura no texto uma duração (ex.: "5 dias", "uma semana", "72 horas") maior que `horas_maximas`.
+    Só olha frases que falam do assunto (`contexto`) e ignora as que tratam de outra coisa (`excecoes`,
+    ex.: "devolução", para não confundir com o prazo de 90 dias de devolução). "Dias úteis" também conta como
+    excesso, pois podem passar do limite em horas corridas, salvo `aceitar_dias_uteis`.
+    Retorna a duração encontrada (texto) ou None.
+    """
+    contexto = [normalizar_texto(c) for c in (contexto or []) if c]
+    excecoes = [normalizar_texto(e) for e in (excecoes or []) if e]
+    limpo = re.sub(r"\s+", " ", unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode().lower())
+
+    for frase in re.split(r"[.!?;\n]+", limpo):
+        if contexto and not any(c in frase for c in contexto):
+            continue
+        if any(e in frase for e in excecoes):
+            continue
+        for numero, unidade, uteis in _DURACAO.findall(frase):
+            quantidade = int(numero) if numero.isdigit() else _NUMEROS_POR_EXTENSO[numero]
+            base = "hora" if unidade.startswith("h") else ("mes" if unidade.startswith("mes") else unidade.rstrip("s"))
+            horas = quantidade * _HORAS_POR_UNIDADE.get(base, 1)
+            if horas > horas_maximas or (uteis and not aceitar_dias_uteis and base == "dia"):
+                return f"{numero} {unidade}{uteis}".strip()
+    return None
+
+
 def termo_presente(termo: str, conceitos_op: set) -> bool:
     """
     O termo (âncora) aparece na resposta? Aceita os dois formatos de âncora:
@@ -61,6 +99,10 @@ def termo_presente(termo: str, conceitos_op: set) -> bool:
       - palavra digitada à mão (ex.: "prazo"), reconhecendo os sinônimos do dicionário.
     Termo com várias palavras exige todas.
     """
+    if "|" in termo:  # alternativas: basta uma ("72 horas|3 dias")
+        alternativas = [a for a in termo.split("|") if a.strip()]
+        return any(termo_presente(a, conceitos_op) for a in alternativas) if alternativas else True
+
     texto = normalizar_texto(termo)
     if not texto:
         return True
@@ -128,11 +170,22 @@ def avaliar_resposta_processo(resposta_operador: str, passo: dict) -> dict:
         # Gatilho por termos proibidos / palavras evasivas
         elif tipo_gatilho == "termos_proibidos":
             proibidos = gatilho.get("termos", [])
-            for p in proibidos:
-                if normalizar_texto(p) in texto_norm:
-                    desvio_disparado = d
-                    break
+            excecoes = [normalizar_texto(e) for e in gatilho.get("excecoes", []) if e]
+            if not any(e in texto_norm for e in excecoes):  # ex.: "não posso garantir" não é uma garantia
+                for p in proibidos:
+                    if normalizar_texto(p) in texto_norm:
+                        desvio_disparado = d
+                        break
             if desvio_disparado:
+                break
+
+        # Gatilho por prazo acima do limite regulatório (ex.: bloqueio cautelar > 72 horas)
+        elif tipo_gatilho == "prazo_maximo":
+            achado = prazo_acima_do_limite(
+                resposta_operador, int(gatilho.get("horas", 72)), gatilho.get("contexto"),
+                gatilho.get("excecoes"), bool(gatilho.get("aceitar_dias_uteis")))
+            if achado:
+                desvio_disparado = d
                 break
 
         # Gatilho por similaridade com exemplo ruim prévio
@@ -190,7 +243,7 @@ import re as _re
 
 from services.cenario_service import CLIENTE_MAX, CLIENTE_MIN, RESPOSTA_MAX, RESPOSTA_MIN
 
-TIPOS_GATILHO = ("ancora_faltante", "termos_proibidos", "exemplo_ruim")
+TIPOS_GATILHO = ("ancora_faltante", "termos_proibidos", "prazo_maximo", "exemplo_ruim")
 MAX_RESPOSTAS_ACEITAS = 10
 MAX_ANCORAS = 15
 MAX_DESVIOS = 10
@@ -245,7 +298,7 @@ def _validar_desvio(desvio, numero, erros):
     tipo = gatilho["tipo"]
 
     if tipo == "ancora_faltante":
-        termos = _lista(gatilho.get("termos_faltantes"), 1, 40, 10, f"{rotulo} (termos)", erros)
+        termos = _lista(gatilho.get("termos_faltantes"), 1, 80, 10, f"{rotulo} (termos)", erros)
         if not termos:
             erros.append(f"{rotulo}: informe pelo menos um termo que o operador precisa citar.")
             return None
@@ -256,6 +309,21 @@ def _validar_desvio(desvio, numero, erros):
             erros.append(f"{rotulo}: informe pelo menos um termo proibido.")
             return None
         gatilho_limpo = {"tipo": tipo, "termos": termos}
+        excecoes = _lista(gatilho.get("excecoes"), 1, 60, 10, f"{rotulo} (exceções)", erros)
+        if excecoes:
+            gatilho_limpo["excecoes"] = excecoes
+    elif tipo == "prazo_maximo":
+        horas = gatilho.get("horas")
+        if not (isinstance(horas, int) and not isinstance(horas, bool) and 1 <= horas <= 8760):
+            erros.append(f"{rotulo}: informe o prazo máximo em horas (1 a 8760).")
+            return None
+        gatilho_limpo = {
+            "tipo": tipo, "horas": horas,
+            "contexto": _lista(gatilho.get("contexto"), 2, 40, 10, f"{rotulo} (contexto)", erros),
+            "excecoes": _lista(gatilho.get("excecoes"), 2, 40, 10, f"{rotulo} (exceções)", erros),
+        }
+        if gatilho.get("aceitar_dias_uteis") is True:
+            gatilho_limpo["aceitar_dias_uteis"] = True
     else:
         exemplo = _texto(gatilho.get("exemplo"), 5, RESPOSTA_MAX, f"{rotulo} (exemplo ruim)", erros)
         if exemplo is None:
@@ -271,7 +339,8 @@ def _validar_desvio(desvio, numero, erros):
         identificador = f"desvio_{numero - 1}"
 
     limpo = {"id": identificador, "gatilho": gatilho_limpo, "reforco_cliente": reforco}
-    for chave, maximo in (("descricao", 200), ("reorientacao_esperada", RESPOSTA_MAX), ("reconhecimento_cliente", 300)):
+    for chave, maximo in (("descricao", 200), ("reorientacao_esperada", RESPOSTA_MAX),
+                          ("reconhecimento_cliente", 300), ("fonte", 300)):
         valor = _texto(desvio.get(chave), 1, maximo, f"{rotulo} ({chave})", erros, obrigatorio=False)
         if valor:
             limpo[chave] = valor

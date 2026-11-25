@@ -1,3 +1,5 @@
+from data.calibracao_pix import FLUXO_PIX_BLOQUEIO_CAUTELAR
+
 BASE_ATENDIMENTOS = [
     {
         "id": 0,
@@ -32,32 +34,7 @@ BASE_ATENDIMENTOS = [
     {
         "id": 1,
         "titulo": "Pix com bloqueio cautelar",
-        "fluxo": [
-            {
-                "cliente": "Preciso que esse bloqueio seja liberado. Estou no banco para sacar meu dinheiro e a transferência foi feita de uma conta minha.",
-                "resposta_esperada": "Entendo a urgência da sua situação. Vou verificar as informações no sistema para te orientar da forma mais clara possível."
-            },
-            {
-                "cliente": "A transferência veio da minha própria conta e o valor é meu.",
-                "resposta_esperada": "Obrigada por explicar. Mesmo quando a transferência é de conta da mesma titularidade, o sistema pode aplicar bloqueio cautelar por segurança."
-            },
-            {
-                "cliente": "Minha mãe tem cirurgia amanhã e eu preciso desse valor agora.",
-                "resposta_esperada": "Lamento muito pelo transtorno e entendo a gravidade da situação. No momento, esse tipo de bloqueio depende da análise de segurança e pode levar até 72 horas."
-            },
-            {
-                "cliente": "Então devolve o dinheiro para a conta de origem agora.",
-                "resposta_esperada": "No momento, a liberação ou devolução do valor só ocorre após a conclusão da análise. Eu não consigo fazer essa liberação manualmente por aqui."
-            },
-            {
-                "cliente": "Vocês estão me causando transtorno e eu preciso de uma solução.",
-                "resposta_esperada": "Compreendo a sua insatisfação. Para verificar a possibilidade de continuidade e orientação mais detalhada, vou direcionar o seu caso para o time especializado."
-            },
-            {
-                "cliente": "Obrigada.",
-                "resposta_esperada": "Eu que agradeço. O especialista dará continuidade ao atendimento e seguirá com as orientações do seu caso."
-            }
-        ]
+        "fluxo": FLUXO_PIX_BLOQUEIO_CAUTELAR  # calibrado com regras do Banco Central e do Bradesco
     },
     {
         "id": 2,

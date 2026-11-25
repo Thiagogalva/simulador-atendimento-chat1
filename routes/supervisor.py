@@ -296,6 +296,13 @@ def cenario_ativo(cenario_id):
 
 # ---------------------------------------------------------------- calibrador de processo (modo especialista)
 
+def _inteiro_ou(valor, padrao):
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        return padrao
+
+
 @bp.route("/calibrador")
 @requer_supervisor
 def calibrador():
@@ -303,9 +310,7 @@ def calibrador():
     if not cenarios:
         flash("Nenhum cenário cadastrado para calibração.", "aviso")
         return redirect(url_for("supervisor.cenarios"))
-    cenario_id = request.args.get("cenario_id")
-    if not cenario_id:
-        cenario_id = cenarios[0]["id"]
+    cenario_id = _inteiro_ou(request.args.get("cenario_id"), None) or cenarios[0]["id"]
     return redirect(url_for("supervisor.calibrador_cenario", cenario_id=cenario_id))
 
 
@@ -316,7 +321,7 @@ def calibrador_cenario(cenario_id):
     if cenario is None:
         abort(404)
     cenarios = listar_cenarios()
-    passo_idx = int(request.args.get("passo", 0))
+    passo_idx = _inteiro_ou(request.args.get("passo"), 0)
     if passo_idx < 0 or passo_idx >= len(cenario["fluxo"]):
         passo_idx = 0
     passo_atual = cenario["fluxo"][passo_idx] if cenario["fluxo"] else None

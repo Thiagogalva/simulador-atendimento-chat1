@@ -77,6 +77,30 @@ Os cenários ficam no banco e são gerenciados em `/supervisor/cenarios`: títul
 - **Regras de conduta por cenário:** no formulário do cenário o supervisor liga o controle de **pedidos de espera** ("um momento", "só um instante", "já retorno") e define quantos o cliente tolera (padrão 2). Até o limite o cliente aceita ("Tudo bem, aguardo"); a partir do seguinte reclama, depois fica atritado e, se o operador insistir, desiste. Pedir espera não conta como resposta (não gera nota nem faz o cliente repetir a pergunta). O limite é uma regra escondida: só aparece no treino, nunca na avaliação. Os pedidos entram no histórico e no feedback final.
 - `CENARIOS_POR_SIMULACAO=N` sorteia N cenários por simulação (padrão 0 = todos). Atenção: sorteio torna o ranking menos comparável, pois cada operador recebe cenários diferentes.
 
+## Calibrador: validar etapas de um procedimento
+
+Em `/supervisor/calibrador` o supervisor calibra cada passo de um cenário com **desvios**: situações em que o operador erra o procedimento e o cliente reage ("reforço"), exigindo uma reorientação antes de o atendimento seguir. Cada desvio tem um *gatilho*:
+
+| Gatilho | Dispara quando |
+| --- | --- |
+| **Faltou citar** | falta algum termo obrigatório (use `|` para alternativas: `72 horas|3 dias`) |
+| **Disse algo proibido** | a resposta contém uma frase proibida (com *exceções*, ex.: "não posso garantir" não é uma garantia) |
+| **Prazo acima do limite** | a resposta cita uma duração maior que o máximo em horas (entende "5 dias", "uma semana", "dias úteis"; só olha frases do assunto e ignora as de outro assunto, como o prazo de devolução) |
+| **Parecida com exemplo ruim** | a resposta é semelhante a um exemplo de resposta ruim |
+
+Cada desvio pode ter uma **fonte** (norma ou documento). No treino, quando o desvio acontece, o aviso mostra o motivo e a fonte; na avaliação ele só aparece no feedback final. Cada desvio cometido tira 5 pontos da nota do atendimento (máximo 15) e fica no histórico. Editar o cenário pelo formulário comum **mantém** a calibração enquanto a fala do cliente do passo não mudar.
+
+### Cenário "Pix com bloqueio cautelar" (regras públicas)
+
+Vem calibrado com base em duas fontes públicas (consultadas em novembro de 2026): o *Guia de implementação do MED (v4.4)* do Banco Central (seção 4.3) e o *Termo de Uso do Pix* do Bradesco. Ele valida que o operador:
+
+- não atribui o bloqueio ao Banco Central (quem bloqueia é o banco que recebeu o Pix, seguindo as regras do BC);
+- informa que o bloqueio cautelar dura **no máximo 72 horas**, sem citar prazos maiores;
+- não promete nem garante a liberação antes do fim da análise;
+- orienta que, enquanto o valor está bloqueado, o cliente pode solicitar a **devolução do valor integral** pela área Pix do aplicativo (o texto anterior dizia que a devolução só ocorria após a análise).
+
+Bancos já existentes recebem o roteiro novo automaticamente **somente se o cenário nunca foi editado**; se um supervisor mexeu, nada é sobrescrito. As regras de procedimento mudam: reveja as fontes antes de alterar prazos (os textos estão em `data/calibracao_pix.py`).
+
 ## Inteligência local (sem IA paga, sem chaves)
 
 Tudo é processado dentro do sistema; nenhuma chamada de rede é feita para avaliar, reagir ou gerar feedback.

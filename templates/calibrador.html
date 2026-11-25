@@ -104,27 +104,6 @@
             <p class="texto-auxiliar" style="margin-top:0;">Se o operador errar ou omitir algo crítico, o cliente não repete a pergunta: ele confronta o operador com a fala de reforço.</p>
 
             <div id="container-desvios">
-                {% if passo_atual and passo_atual.desvios %}
-                    {% for desvio in passo_atual.desvios %}
-                    <div class="cartao-desvio" style="background:#fdfcfc; border:1px solid #e0e0e0; border-left:4px solid #ff9800; border-radius:8px; padding:12px; margin-bottom:12px;">
-                        <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
-                            <strong style="font-size:14px; color:#d84315;">Desvio do Processo</strong>
-                            <button type="button" class="botao-pequeno" style="background:#e57373; color:white;" onclick="removerDesvio(this)">Excluir</button>
-                        </div>
-                        <label style="font-size:12px; color:#555;">Descrição do erro (ex: Não pediu CPF/dados):</label>
-                        <input type="text" class="desvio-desc" value="{{ desvio.descricao }}" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #ccc; border-radius:6px; font-size:13px; margin-bottom:6px;">
-
-                        <label style="font-size:12px; color:#555;">Termo/Âncora que faltou na resposta do operador:</label>
-                        <input type="text" class="desvio-termo" value="{{ desvio.gatilho.termos_faltantes|join(', ') if desvio.gatilho and desvio.gatilho.termos_faltantes else '' }}" placeholder="Ex: cpf, dados, confirmacao" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #ccc; border-radius:6px; font-size:13px; margin-bottom:6px;">
-
-                        <label style="font-size:12px; font-weight:bold; color:#c62828;">💬 O Cliente rebate com este Reforço:</label>
-                        <textarea class="desvio-reforco" rows="2" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #ffcdd2; border-radius:6px; font-size:13px; margin-bottom:6px; resize:vertical;">{{ desvio.reforco_cliente }}</textarea>
-
-                        <label style="font-size:12px; font-weight:bold; color:#2e7d32;">🎯 Resposta esperada do Operador ao ser reorientado:</label>
-                        <textarea class="desvio-reorientacao" rows="2" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #c8e6c9; border-radius:6px; font-size:13px; resize:vertical;">{{ desvio.reorientacao_esperada }}</textarea>
-                    </div>
-                    {% endfor %}
-                {% endif %}
             </div>
             <div id="msg-sem-desvios" style="{% if passo_atual and passo_atual.desvios %}display:none;{% endif %} font-size:13px; color:#888; font-style:italic; padding:8px 0;">
                 Nenhum desvio cadastrado. Se o operador errar, o cliente usará a repetição padrão.
@@ -262,9 +241,32 @@ function coletarAncoras() {
         .filter(a => a.length > 0);
 }
 
-function adicionarDesvio() {
+const ESTILO_CAMPO = "width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #ccc; border-radius:6px; font-size:13px; margin-bottom:6px;";
+
+const TIPOS_DE_DESVIO = {
+    ancora_faltante: "Faltou citar algo obrigatório",
+    termos_proibidos: "Disse algo proibido ou incorreto",
+    prazo_maximo: "Informou um prazo acima do limite",
+    exemplo_ruim: "Resposta parecida com um exemplo ruim"
+};
+
+function listaDeTermos(valor) {
+    return String(valor || "").split(",").map(t => t.trim().toLowerCase()).filter(t => t.length > 0);
+}
+
+function atualizarTipoDesvio(select) {
+    const card = select.closest(".cartao-desvio");
+    card.querySelectorAll("[data-gatilho]").forEach(function (bloco) {
+        bloco.style.display = bloco.getAttribute("data-gatilho") === select.value ? "" : "none";
+    });
+}
+
+// Desenha um cartão de desvio. Os dados entram SEMPRE por .value (nunca por innerHTML).
+function adicionarDesvio(desvio) {
+    desvio = (desvio && typeof desvio === "object" && !(desvio instanceof Event)) ? desvio : {};
+    const gatilho = desvio.gatilho || {};
     document.getElementById("msg-sem-desvios").style.display = "none";
-    const container = document.getElementById("container-desvios");
+
     const div = document.createElement("div");
     div.className = "cartao-desvio";
     div.style = "background:#fdfcfc; border:1px solid #e0e0e0; border-left:4px solid #ff9800; border-radius:8px; padding:12px; margin-bottom:12px;";
@@ -273,19 +275,72 @@ function adicionarDesvio() {
             <strong style="font-size:14px; color:#d84315;">Desvio do Processo</strong>
             <button type="button" class="botao-pequeno" style="background:#e57373; color:white;" onclick="removerDesvio(this)">Excluir</button>
         </div>
-        <label style="font-size:12px; color:#555;">Descrição do erro (ex: Não pediu confirmação de dados):</label>
-        <input type="text" class="desvio-desc" placeholder="Ex: Esqueceu de confirmar CPF" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #ccc; border-radius:6px; font-size:13px; margin-bottom:6px;">
+        <label style="font-size:12px; color:#555;">Descrição do erro (ex: Informou prazo incorreto):</label>
+        <input type="text" class="desvio-desc" style="${ESTILO_CAMPO}">
 
-        <label style="font-size:12px; color:#555;">Termo/Âncora que faltou na resposta do operador:</label>
-        <input type="text" class="desvio-termo" placeholder="Ex: cpf, dados" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #ccc; border-radius:6px; font-size:13px; margin-bottom:6px;">
+        <label style="font-size:12px; color:#555;">Quando este desvio acontece:</label>
+        <select class="desvio-tipo" onchange="atualizarTipoDesvio(this)" style="${ESTILO_CAMPO}"></select>
+
+        <div data-gatilho="ancora_faltante">
+            <label style="font-size:12px; color:#555;">Termos que o operador precisa citar (separados por vírgula; use | para alternativas, ex: 72 horas|3 dias):</label>
+            <input type="text" class="desvio-termos-faltantes" placeholder="Ex: cpf, confirmação" style="${ESTILO_CAMPO}">
+        </div>
+        <div data-gatilho="termos_proibidos">
+            <label style="font-size:12px; color:#555;">Termos ou frases proibidas/incorretas (separados por vírgula):</label>
+            <input type="text" class="desvio-termos-proibidos" placeholder="Ex: eu garanto, não tem como devolver" style="${ESTILO_CAMPO}">
+            <label style="font-size:12px; color:#555;">Não dispara se a resposta contiver (exceções, opcional):</label>
+            <input type="text" class="desvio-proibidos-excecoes" placeholder="Ex: não posso garantir, não garanto" style="${ESTILO_CAMPO}">
+        </div>
+        <div data-gatilho="prazo_maximo">
+            <label style="font-size:12px; color:#555;">Prazo máximo permitido (em horas):</label>
+            <input type="number" min="1" max="8760" class="desvio-horas" style="${ESTILO_CAMPO}">
+            <label style="font-size:12px; color:#555;">Só confere frases que citam (separados por vírgula):</label>
+            <input type="text" class="desvio-contexto" placeholder="Ex: bloqueio, análise, prazo" style="${ESTILO_CAMPO}">
+            <label style="font-size:12px; color:#555;">Ignora frases que citam (separados por vírgula):</label>
+            <input type="text" class="desvio-excecoes" placeholder="Ex: devolução, contestação" style="${ESTILO_CAMPO}">
+        </div>
+        <div data-gatilho="exemplo_ruim">
+            <label style="font-size:12px; color:#555;">Exemplo de resposta ruim (dispara se a resposta for parecida):</label>
+            <textarea class="desvio-exemplo" rows="2" style="${ESTILO_CAMPO} resize:vertical;"></textarea>
+        </div>
 
         <label style="font-size:12px; font-weight:bold; color:#c62828;">💬 O Cliente rebate com este Reforço:</label>
         <textarea class="desvio-reforco" rows="2" placeholder="Ex: Mas você não vai nem confirmar meus dados antes?" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #ffcdd2; border-radius:6px; font-size:13px; margin-bottom:6px; resize:vertical;"></textarea>
 
         <label style="font-size:12px; font-weight:bold; color:#2e7d32;">🎯 Resposta esperada do Operador ao ser reorientado:</label>
-        <textarea class="desvio-reorientacao" rows="2" placeholder="Ex: Peço desculpas. Por segurança, confirme seu CPF." style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #c8e6c9; border-radius:6px; font-size:13px; resize:vertical;"></textarea>
+        <textarea class="desvio-reorientacao" rows="2" placeholder="Ex: Peço desculpas. Por segurança, confirme seu CPF." style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #c8e6c9; border-radius:6px; font-size:13px; margin-bottom:6px; resize:vertical;"></textarea>
+
+        <label style="font-size:12px; color:#555;">Fonte da regra (opcional; aparece no feedback do treino):</label>
+        <input type="text" class="desvio-fonte" placeholder="Ex: Banco Central, Guia MED v4.4, seção 4.3.3" maxlength="300" style="${ESTILO_CAMPO}">
     `;
-    container.appendChild(div);
+
+    const select = div.querySelector(".desvio-tipo");
+    Object.keys(TIPOS_DE_DESVIO).forEach(function (valor) {
+        const opcao = document.createElement("option");
+        opcao.value = valor;
+        opcao.textContent = TIPOS_DE_DESVIO[valor];
+        select.appendChild(opcao);
+    });
+
+    const tipo = TIPOS_DE_DESVIO[gatilho.tipo] ? gatilho.tipo : "ancora_faltante";
+    select.value = tipo;
+    div.querySelector(".desvio-desc").value = desvio.descricao || "";
+    div.querySelector(".desvio-termos-faltantes").value = (gatilho.termos_faltantes || []).join(", ");
+    div.querySelector(".desvio-termos-proibidos").value = (gatilho.termos || []).join(", ");
+    div.querySelector(".desvio-proibidos-excecoes").value = tipo === "termos_proibidos" ? (gatilho.excecoes || []).join(", ") : "";
+    div.querySelector(".desvio-horas").value = gatilho.horas || (tipo === "prazo_maximo" ? 72 : "");
+    div.querySelector(".desvio-contexto").value = (gatilho.contexto || []).join(", ");
+    div.querySelector(".desvio-excecoes").value = (gatilho.excecoes || []).join(", ");
+    div.querySelector(".desvio-exemplo").value = gatilho.exemplo || "";
+    div.querySelector(".desvio-reforco").value = desvio.reforco_cliente || "";
+    div.querySelector(".desvio-reorientacao").value = desvio.reorientacao_esperada || "";
+    div.querySelector(".desvio-fonte").value = desvio.fonte || "";
+    // campos que a tela não edita são preservados ao salvar
+    div.dataset.reconhecimento = desvio.reconhecimento_cliente || "";
+    div.dataset.aceitarDiasUteis = gatilho.aceitar_dias_uteis ? "1" : "";
+
+    document.getElementById("container-desvios").appendChild(div);
+    atualizarTipoDesvio(select);
 }
 
 function removerDesvio(btn) {
@@ -299,26 +354,47 @@ function coletarDesvios() {
     const cards = document.querySelectorAll(".cartao-desvio");
     const lista = [];
     cards.forEach((card, idx) => {
-        const desc = card.querySelector(".desvio-desc").value.trim();
-        const termos = card.querySelector(".desvio-termo").value.split(",").map(t => t.trim().toLowerCase()).filter(t => t.length > 0);
-        const reforco = card.querySelector(".desvio-reforco").value.trim();
-        const reorientacao = card.querySelector(".desvio-reorientacao").value.trim();
+        const campo = nome => card.querySelector(nome).value;
+        const reforco = campo(".desvio-reforco").trim();
+        if (!reforco) return;
 
-        if (reforco) {
-            lista.push({
-                id: "desvio_" + idx,
-                descricao: desc || ("Desvio " + (idx + 1)),
-                gatilho: {
-                    tipo: "ancora_faltante",
-                    termos_faltantes: termos
-                },
-                reforco_cliente: reforco,
-                reorientacao_esperada: reorientacao || document.getElementById("resposta-principal").value.trim()
-            });
+        const tipo = campo(".desvio-tipo");
+        let gatilho = { tipo: tipo };
+        if (tipo === "ancora_faltante") {
+            gatilho.termos_faltantes = listaDeTermos(campo(".desvio-termos-faltantes"));
+        } else if (tipo === "termos_proibidos") {
+            gatilho.termos = listaDeTermos(campo(".desvio-termos-proibidos"));
+            const excecoesProibidos = listaDeTermos(campo(".desvio-proibidos-excecoes"));
+            if (excecoesProibidos.length) gatilho.excecoes = excecoesProibidos;
+        } else if (tipo === "prazo_maximo") {
+            gatilho.horas = parseInt(campo(".desvio-horas"), 10);
+            gatilho.contexto = listaDeTermos(campo(".desvio-contexto"));
+            gatilho.excecoes = listaDeTermos(campo(".desvio-excecoes"));
+            if (card.dataset.aceitarDiasUteis) gatilho.aceitar_dias_uteis = true;
+        } else {
+            gatilho.exemplo = campo(".desvio-exemplo").trim();
         }
+
+        const desvio = {
+            id: "desvio_" + idx,
+            descricao: campo(".desvio-desc").trim() || ("Desvio " + (idx + 1)),
+            gatilho: gatilho,
+            reforco_cliente: reforco,
+            reorientacao_esperada: campo(".desvio-reorientacao").trim() || document.getElementById("resposta-principal").value.trim()
+        };
+        const fonte = campo(".desvio-fonte").trim();
+        if (fonte) desvio.fonte = fonte;
+        if (card.dataset.reconhecimento) desvio.reconhecimento_cliente = card.dataset.reconhecimento;
+        lista.push(desvio);
     });
     return lista;
 }
+
+// Desenha os desvios já salvos (dados do servidor entram como JSON, não como HTML).
+document.addEventListener("DOMContentLoaded", function () {
+    const salvos = {{ (passo_atual.desvios if passo_atual and passo_atual.desvios else [])|tojson }};
+    salvos.forEach(function (d) { adicionarDesvio(d); });
+});
 
 function montarPassoAtual() {
     const principal = document.getElementById("resposta-principal").value.trim();

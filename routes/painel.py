@@ -54,6 +54,7 @@ def montar_resumo(atendimentos: list) -> dict:
             "humor": at["humor"],
             "avisos": _avisos_frequentes(at["avaliacoes"]),
             "pedidos_espera": at["pedidos_espera"],
+            "desvios": at["regras"].get("desvios_cometidos", []),
             "limite_espera": at["regras"]["espera"]["max"] if at["regras"]["espera"]["ativa"] else None,
         })
 
