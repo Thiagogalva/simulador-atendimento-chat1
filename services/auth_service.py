@@ -3,7 +3,7 @@ Identificação por nome (sem login nem senha) e proteção do código de superv
 
 O sistema roda dentro de uma plataforma interna de aprendizado: o operador só informa o nome no início,
 e o ranking usa esse nome. Não há autenticação; o acesso do supervisor é protegido por um código
-secreto definido no servidor (SUPERVISOR_CODIGO).
+definidos no servidor (SUPERVISOR_USUARIO e SUPERVISOR_SENHA).
 """
 import re
 import threading

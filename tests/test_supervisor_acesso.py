@@ -17,11 +17,12 @@ from tests.helpers import (
     tornar_supervisor,
 )
 
-CODIGO = "codigo-de-teste-supervisor"   # definido em tests/__init__.py
+USUARIO = "supervisor-teste"                  # definidos em tests/__init__.py
+SENHA = "senha-de-teste-supervisor-123"
 
 
-def entrar(client, codigo=CODIGO):
-    return post_form(client, "/supervisor/entrar", {"codigo": codigo})
+def entrar(client, usuario=USUARIO, senha=SENHA):
+    return post_form(client, "/supervisor/entrar", {"usuario": usuario, "senha": senha})
 
 
 def limpar_limitador(addCleanup):
@@ -54,25 +55,42 @@ class AcessoPorCodigo(unittest.TestCase):
         self.assertEqual(r.status_code, 302)
         self.assertIn("/identificar", r.headers["Location"])
 
-    def test_codigo_correto_libera(self):
+    def test_credenciais_corretas_liberam(self):
         r = entrar(self.c)
         self.assertEqual(r.status_code, 302)
         self.assertEqual(self.c.get("/supervisor").status_code, 200)
         self.assertIn("Painel do supervisor", self.c.get("/supervisor").get_data(as_text=True))
         self.assertIn("entrou na área do supervisor", [a["acao"] for a in listar_auditoria(50)])
 
-    def test_codigo_errado_nao_libera(self):
-        for tentativa in ("", "errado", CODIGO + "x", CODIGO[:-1], CODIGO.upper()):
-            self.assertEqual(entrar(self.c, tentativa).status_code, 401, repr(tentativa))
+    def test_credenciais_erradas_nao_liberam(self):
+        tentativas = [("", ""), ("errado", "errado"), (USUARIO, SENHA + "x"), (USUARIO, SENHA[:-1]),
+                      (USUARIO, SENHA.upper()), (USUARIO.upper(), SENHA), (SENHA, USUARIO),   # campos trocados
+                      (USUARIO, ""), ("", SENHA)]
+        for usuario, senha in tentativas:
+            limitador_supervisor.limpar("sup|127.0.0.1")   # o bloqueio após 5 erros é testado à parte
+            self.assertEqual(entrar(self.c, usuario, senha).status_code, 401, (usuario, senha))
         self.assertEqual(self.c.get("/supervisor").status_code, 302)
+
+    def test_a_mensagem_de_erro_nao_revela_qual_campo_errou(self):
+        usuario_errado = entrar(self.c, "outro", SENHA)
+        senha_errada = entrar(self.c, USUARIO, "outra-senha-qualquer")
+        self.assertEqual((usuario_errado.status_code, senha_errada.status_code), (401, 401))
+        for r in (usuario_errado, senha_errada):
+            self.assertIn("Usuário ou senha incorretos", r.get_data(as_text=True))
+
+    def test_espacos_ao_redor_do_usuario_sao_tolerados_mas_a_senha_e_exata(self):
+        self.assertEqual(entrar(self.c, "  " + USUARIO + " ").status_code, 302)
+        limpar_limitador(self.addCleanup)
+        outro, _, _ = cliente_logado()
+        self.assertEqual(entrar(outro, USUARIO, " " + SENHA).status_code, 401)
 
     def test_bloqueio_apos_varias_tentativas(self):
         for _ in range(5):
-            self.assertEqual(entrar(self.c, "errado").status_code, 401)
-        self.assertEqual(entrar(self.c).status_code, 429)  # nem o código certo passa durante o bloqueio
+            self.assertEqual(entrar(self.c, USUARIO, "errada").status_code, 401)
+        self.assertEqual(entrar(self.c).status_code, 429)  # nem a senha certa passa durante o bloqueio
 
     def test_formulario_exige_csrf(self):
-        self.assertEqual(self.c.post("/supervisor/entrar", data={"codigo": CODIGO}).status_code, 400)
+        self.assertEqual(self.c.post("/supervisor/entrar", data={"usuario": USUARIO, "senha": SENHA}).status_code, 400)
 
     def test_liberacao_expira(self):
         entrar(self.c)
@@ -125,13 +143,32 @@ class AreaDesativada(unittest.TestCase):
         limpar_limitador(self.addCleanup)
         self.c, _, _ = cliente_logado()
 
-    def test_sem_codigo_configurado_a_area_fica_desativada(self):
-        with mock.patch.object(config, "SUPERVISOR_CODIGO", ""):
-            r = self.c.get("/supervisor/entrar")
-            self.assertEqual(r.status_code, 503)
-            self.assertIn("SUPERVISOR_CODIGO", r.get_data(as_text=True))
-            tornar_supervisor(self.c)  # nem uma sessão "liberada" abre a área
-            self.assertEqual(self.c.get("/supervisor").status_code, 302)
+    def test_sem_usuario_ou_senha_configurados_a_area_fica_desativada(self):
+        for usuario, senha in (("", ""), (USUARIO, ""), ("", SENHA)):
+            with mock.patch.object(config, "SUPERVISOR_USUARIO", usuario), mock.patch.object(config, "SUPERVISOR_SENHA", senha):
+                r = self.c.get("/supervisor/entrar")
+                self.assertEqual(r.status_code, 503, (usuario, senha))
+                self.assertIn("SUPERVISOR_USUARIO", r.get_data(as_text=True))
+                self.assertEqual(entrar(self.c, usuario, senha).status_code, 503)   # nem credenciais vazias entram
+                tornar_supervisor(self.c)  # nem uma sessão "liberada" abre a área
+                self.assertEqual(self.c.get("/supervisor").status_code, 302)
+
+    def test_senha_fraca_ou_igual_ao_usuario_desativa_a_area(self):
+        for fraca in ("curta123", "123456", "admin", "supervisor-teste"):
+            usuario = "supervisor-teste"
+            with mock.patch.object(config, "SUPERVISOR_SENHA", fraca):
+                r = self.c.get("/supervisor/entrar")
+                self.assertEqual(r.status_code, 503, fraca)
+                self.assertIn("curta demais", r.get_data(as_text=True))
+                self.assertEqual(entrar(self.c, usuario, fraca).status_code, 503)   # "admin/admin" nunca entra
+                tornar_supervisor(self.c)
+                self.assertEqual(self.c.get("/supervisor").status_code, 302)
+
+    def test_senha_no_limite_minimo_e_aceita(self):
+        minima = "x" * config.SUPERVISOR_SENHA_MINIMA
+        with mock.patch.object(config, "SUPERVISOR_SENHA", minima):
+            self.assertEqual(self.c.get("/supervisor/entrar").status_code, 200)
+            self.assertEqual(entrar(self.c, USUARIO, minima).status_code, 302)
 
     def test_secret_key_padrao_desativa_a_area(self):
         with mock.patch.object(config, "SECRET_KEY", config.SECRET_KEY_PADRAO):

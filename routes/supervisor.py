@@ -35,14 +35,21 @@ from services.conduta_service import REGRAS_PADRAO
 bp = Blueprint("supervisor", __name__, url_prefix="/supervisor")
 
 
-def supervisor_liberado() -> bool:
-    """
-    A área do supervisor só abre com o código secreto do servidor (SUPERVISOR_CODIGO).
-    Como o desbloqueio fica no cookie assinado, recusamos se a SECRET_KEY for a padrão (cookie forjável).
-    """
-    if not config.SUPERVISOR_CODIGO:
-        return False
+def motivo_de_desativacao():
+    """Por que a área do supervisor está desativada (ou None se pode ser usada)."""
+    if not config.SUPERVISOR_USUARIO or not config.SUPERVISOR_SENHA:
+        return "credenciais"
+    if len(config.SUPERVISOR_SENHA) < config.SUPERVISOR_SENHA_MINIMA \
+            or config.SUPERVISOR_SENHA.lower() == config.SUPERVISOR_USUARIO.lower():
+        return "senha_fraca"
+    # O desbloqueio fica no cookie assinado: com a SECRET_KEY padrão ele seria forjável.
     if config.SECRET_KEY == config.SECRET_KEY_PADRAO:
+        return "chave"
+    return None
+
+
+def supervisor_liberado() -> bool:
+    if motivo_de_desativacao() is not None:
         return False
     ate = session.get("supervisor_ate")
     return isinstance(ate, (int, float)) and ate > time.time()
@@ -61,11 +68,11 @@ def requer_supervisor(funcao):
 
 @bp.route("/entrar", methods=["GET", "POST"])
 def entrar():
-    """Libera a área do supervisor com o código secreto definido no servidor."""
-    if not config.SUPERVISOR_CODIGO:
-        return render_template("supervisor_entrar.html", desativado="codigo", erro=None), 503
-    if config.SECRET_KEY == config.SECRET_KEY_PADRAO:
-        return render_template("supervisor_entrar.html", desativado="chave", erro=None), 503
+    """Libera a área do supervisor com o usuário e a senha definidos no servidor."""
+    motivo = motivo_de_desativacao()
+    if motivo:
+        return render_template("supervisor_entrar.html", desativado=motivo, erro=None,
+                               minimo=config.SUPERVISOR_SENHA_MINIMA), 503
 
     if supervisor_liberado() and request.method == "GET":
         return redirect(url_for("supervisor.painel"))
@@ -73,20 +80,27 @@ def entrar():
     erro, status = None, 200
     if request.method == "POST":
         origem = f"sup|{request.remote_addr}"
-        enviado = request.form.get("codigo", "")
 
         if limitador_supervisor.bloqueado(origem):
             erro, status = "Muitas tentativas. Aguarde alguns minutos e tente novamente.", 429
-        elif hmac.compare_digest(enviado.encode(), config.SUPERVISOR_CODIGO.encode()):
-            limitador_supervisor.limpar(origem)
-            session["supervisor_ate"] = time.time() + config.SUPERVISOR_SESSAO_HORAS * 3600
-            registrar_auditoria(g.operador["id"], "entrou na área do supervisor")
-            return redirect(url_for("supervisor.painel"))
         else:
-            limitador_supervisor.registrar_falha(origem)
-            erro, status = "Código incorreto.", 401
+            usuario = request.form.get("usuario", "").strip().encode()
+            senha = request.form.get("senha", "").encode()
+            # Os dois são comparados sempre (tempo constante) e a mensagem é a mesma: não revela qual errou.
+            usuario_ok = hmac.compare_digest(usuario, config.SUPERVISOR_USUARIO.encode())
+            senha_ok = hmac.compare_digest(senha, config.SUPERVISOR_SENHA.encode())
 
-    return render_template("supervisor_entrar.html", desativado=None, erro=erro), status
+            if usuario_ok and senha_ok:
+                limitador_supervisor.limpar(origem)
+                session["supervisor_ate"] = time.time() + config.SUPERVISOR_SESSAO_HORAS * 3600
+                registrar_auditoria(g.operador["id"], "entrou na área do supervisor")
+                return redirect(url_for("supervisor.painel"))
+
+            limitador_supervisor.registrar_falha(origem)
+            erro, status = "Usuário ou senha incorretos.", 401
+
+    return render_template("supervisor_entrar.html", desativado=None, erro=erro,
+                           minimo=config.SUPERVISOR_SENHA_MINIMA), status
 
 
 @bp.route("/sair", methods=["POST"])

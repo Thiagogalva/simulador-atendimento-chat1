@@ -25,8 +25,11 @@ CENARIOS_POR_SIMULACAO = int(os.environ.get("CENARIOS_POR_SIMULACAO", "0") or 0)
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 
 
-# Código secreto que libera a área do supervisor (/supervisor/entrar). Sem ele a área fica desativada.
-SUPERVISOR_CODIGO = os.environ.get("SUPERVISOR_CODIGO", "").strip()
+# Usuário e senha da área do supervisor (/supervisor/entrar). NÃO há valores padrão de propósito: o repositório
+# é público e um par fixo no código daria acesso a qualquer pessoa. Sem os dois, a área fica desativada.
+SUPERVISOR_USUARIO = os.environ.get("SUPERVISOR_USUARIO", "").strip()
+SUPERVISOR_SENHA = os.environ.get("SUPERVISOR_SENHA", "")
+SUPERVISOR_SENHA_MINIMA = 10
 SUPERVISOR_SESSAO_HORAS = float(os.environ.get("SUPERVISOR_SESSAO_HORAS", "8") or 8)
 
 # Quantos nomes NOVOS um mesmo IP pode criar por hora (evita encher o ranking com nomes falsos).

@@ -56,15 +56,16 @@ O sistema roda dentro de uma plataforma interna de aprendizado, então **não h�
 
 ### Como acessar a área do supervisor
 
-A área do supervisor (`/supervisor`) é protegida por um **código secreto definido no servidor**, não por conta:
+A área do supervisor (`/supervisor`) é protegida por **usuário e senha definidos no servidor**. Eles **não existem no código** (o repositório é público, então um par padrão escrito aqui daria acesso a qualquer pessoa):
 
-1. Quem administra o sistema define duas variáveis de ambiente e reinicia a aplicação:
-   - `SUPERVISOR_CODIGO` = o código secreto (à sua escolha);
+1. Quem administra o sistema define estas variáveis de ambiente no servidor (ex.: *Settings → Environment Variables* na Vercel) e reinicia/refaz o deploy:
+   - `SUPERVISOR_USUARIO` = o usuário (à sua escolha, ex.: `supervisor`);
+   - `SUPERVISOR_SENHA` = a senha (**mínimo de 10 caracteres** e diferente do usuário);
    - `SECRET_KEY` = um texto longo e aleatório (sem ela a área fica desativada por segurança).
-2. O supervisor informa o nome normalmente, clica em **"Área do supervisor"** no topo e digita o código (`/supervisor/entrar`).
+2. O supervisor informa o nome normalmente, clica em **"Área do supervisor"** no topo e entra com o usuário e a senha (`/supervisor/entrar`).
 3. A liberação dura `SUPERVISOR_SESSAO_HORAS` (padrão 8) e some ao trocar de nome ou clicar em "Sair do modo supervisor".
 
-Sem `SUPERVISOR_CODIGO` a área fica desativada. O código errado bloqueia temporariamente após 5 tentativas.
+Sem usuário e senha configurados, com senha curta ou com `SECRET_KEY` padrão, a área fica **desativada** (e a tela explica o motivo). Após 5 tentativas erradas há bloqueio temporário, e a mensagem de erro não revela se foi o usuário ou a senha. Para gerar valores fortes: `python -c "import secrets; print(secrets.token_urlsafe(18))"`.
 
 No painel o supervisor vê operadores com média, avaliações e treinos; **bloqueia/desbloqueia um nome** (sai do ranking e perde a sessão); exporta CSV (com proteção contra injeção de fórmulas); gerencia cenários; e tem uma trilha de auditoria das ações.
 
@@ -137,7 +138,7 @@ Os vetores só ajudam na **nota** (crédito parcial, com pareamento um-para-um p
 | Variável de ambiente | Padrão | Descrição |
 | --- | --- | --- |
 | `SECRET_KEY` | chave de desenvolvimento | **Defina em produção** (valor longo e aleatório). Sem ela a área do supervisor fica desativada. |
-| `SUPERVISOR_CODIGO` | vazio | Código secreto que libera a área do supervisor. Sem ele a área fica desativada. |
+| `SUPERVISOR_USUARIO` / `SUPERVISOR_SENHA` | vazio | Usuário e senha (mín. 10 caracteres) da área do supervisor. Sem eles a área fica desativada. |
 | `SUPERVISOR_SESSAO_HORAS` | `8` | Duração da liberação do supervisor. |
 | `NOMES_NOVOS_POR_HORA` | `30` | Nomes novos que um mesmo IP pode criar por hora. |
 | `DATABASE_URL` | vazio (usa SQLite) | URL do PostgreSQL, ex.: `postgresql://usuario:senha@host/banco?sslmode=require`. |
