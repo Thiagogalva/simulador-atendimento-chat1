@@ -90,6 +90,33 @@
                     </div>
                 </div>
             </div>
+        <!-- Respostas Aprendidas Automaticamente (Active Learning) -->
+        <section class="cartao" style="background:#fcfdff; border:1px solid #d0e1fd;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <h2 style="margin:0; font-size:16px; color:#0d47a1;">🤖 Respostas Aprendidas Automaticamente</h2>
+                {% if respostas_aprendidas %}
+                <button type="button" class="botao-pequeno" style="background:#d32f2f; color:white;" onclick="limparTodasAprendidas()">🧹 Limpar Todas</button>
+                {% endif %}
+            </div>
+            <p class="texto-auxiliar" style="margin-top:0;">Respostas reais com desempenho excelente (≥ 90%) absorvidas pelo sistema. Se alguma estiver inadequada, você pode descartá-la para restaurar a base.</p>
+
+            <div id="container-respostas-aprendidas">
+                {% if respostas_aprendidas %}
+                    {% for ap in respostas_aprendidas %}
+                    <div class="item-aprendida" id="aprendida-{{ ap.id }}" style="background:#ffffff; border:1px solid #e1e8f0; border-radius:8px; padding:10px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+                        <div style="flex:1;">
+                            <div style="font-size:13px; color:#222; margin-bottom:4px; font-style:italic;">"{{ ap.resposta_texto }}"</div>
+                            <div style="font-size:11px; color:#666;">
+                                Enviada por <b>{{ ap.operador_nome }}</b> &bull; Coerência: <b style="color:#2e7d32;">{{ ap.coerencia }}%</b>
+                            </div>
+                        </div>
+                        <button type="button" class="botao-pequeno" style="background:#fce4ec; color:#c2185b; border:1px solid #f8bbd0;" onclick="removerRespostaAprendida({{ ap.id }})">🗑️ Descartar</button>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <p style="font-size:13px; color:#888; font-style:italic; margin:8px 0;">Nenhuma resposta aprendida automaticamente para este passo ainda.</p>
+                {% endif %}
+            </div>
         </section>
     </div>
 
@@ -410,6 +437,61 @@ function salvarCalibracaoPasso() {
     .catch(err => {
         console.error(err);
         alert("Erro ao salvar calibração.");
+    });
+}
+
+function removerRespostaAprendida(id) {
+    if (!confirm("Deseja realmente descartar esta resposta aprendida? O sistema deixará de usá-la como referência.")) return;
+    fetch("{{ url_for('supervisor.calibrador_remover_aprendida') }}", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": CSRF_TOKEN
+        },
+        body: JSON.stringify({ id: id })
+    })
+    .then(r => r.json())
+    .then(res => {
+        if (res.sucesso) {
+            const el = document.getElementById("aprendida-" + id);
+            if (el) el.remove();
+            alert("Resposta descartada com sucesso.");
+        } else {
+            alert(res.erro || "Erro ao remover resposta.");
+        }
+    })
+    .catch(err => {
+        console.error(err);
+        alert("Erro ao remover resposta.");
+    });
+}
+
+function limparTodasAprendidas() {
+    if (!confirm("Tem certeza que deseja limpar TODAS as respostas aprendidas deste passo? Ele voltará ao estado original configurado pelo especialista.")) return;
+    fetch("{{ url_for('supervisor.calibrador_limpar_aprendidas_passo') }}", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": CSRF_TOKEN
+        },
+        body: JSON.stringify({
+            cenario_id: CENARIO_ID,
+            passo_idx: PASSO_IDX
+        })
+    })
+    .then(r => r.json())
+    .then(res => {
+        if (res.sucesso) {
+            document.getElementById("container-respostas-aprendidas").innerHTML = '<p style="font-size:13px; color:#888; font-style:italic; margin:8px 0;">Todas as respostas aprendidas foram limpas com sucesso.</p>';
+            alert("Limpeza concluída! " + res.removidas + " respostas removidas.");
+            window.location.reload();
+        } else {
+            alert(res.erro || "Erro ao limpar respostas.");
+        }
+    })
+    .catch(err => {
+        console.error(err);
+        alert("Erro ao limpar respostas.");
     });
 }
 </script>

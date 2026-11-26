@@ -157,8 +157,23 @@ def _tabelas(pk: str) -> list:
             detalhes TEXT,
             criado_em TEXT NOT NULL
         )""",
+        f"""
+        CREATE TABLE IF NOT EXISTS respostas_aprendidas (
+            id {pk},
+            cenario_id INTEGER NOT NULL,
+            etapa INTEGER NOT NULL,
+            resposta_texto TEXT NOT NULL,
+            coerencia DOUBLE PRECISION NOT NULL,
+            operador_id INTEGER,
+            operador_nome TEXT,
+            ativo INTEGER NOT NULL DEFAULT 1,
+            criado_em TEXT NOT NULL,
+            FOREIGN KEY (cenario_id) REFERENCES cenarios (id),
+            FOREIGN KEY (operador_id) REFERENCES operadores (id)
+        )""",
         "CREATE INDEX IF NOT EXISTS idx_simulacoes_operador ON simulacoes (operador_id, finalizada_em)",
         "CREATE INDEX IF NOT EXISTS idx_simulacoes_data ON simulacoes (finalizada_em)",
+        "CREATE INDEX IF NOT EXISTS idx_respostas_aprendidas ON respostas_aprendidas (cenario_id, etapa, ativo)",
     ]
 
 

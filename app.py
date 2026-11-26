@@ -20,6 +20,7 @@ from routes.seguranca import csrf_valido, token_csrf
 from services.conduta_service import pedido_de_espera
 from services.calibrador_service import avaliar_resposta_processo
 from services.semantica_service import similaridade
+from repositories.aprendizado_repository import registrar_resposta_aprendida
 from services.dica_service import NIVEL_MAXIMO, gerar_dica
 from repositories.atendimento_repository import (
     limpar_simulacao_usuario,
@@ -130,7 +131,8 @@ ENDPOINTS_PUBLICOS = {"auth.login", "auth.registro", "auth.recuperar", "static"}
 ENDPOINTS_SENHA_TEMPORARIA = {"conta.senha", "auth.sair"}
 ENDPOINTS_JSON = {
     "responder", "dica", "feedback", "painel.finalizar", "painel.feedback_final",
-    "supervisor.calibrador_extrair_ancoras", "supervisor.calibrador_simular_resposta", "supervisor.calibrador_salvar_passo"
+    "supervisor.calibrador_extrair_ancoras", "supervisor.calibrador_simular_resposta", "supervisor.calibrador_salvar_passo",
+    "supervisor.calibrador_remover_aprendida", "supervisor.calibrador_limpar_aprendidas_passo"
 }
 
 
@@ -502,8 +504,22 @@ def responder():
     at["media_coerencia"] = sum(a["coerencia"] for a in at["avaliacoes"]) / at["total_respostas"]
     at["media_empatia"] = sum(a["empatia"] for a in at["avaliacoes"]) / at["total_respostas"]
     at["media_tempo"] = sum(a["tempo"] for a in at["avaliacoes"]) / at["total_respostas"]
-
     at["bloqueado_tempo"] = False
+
+    # Aprendizado Contínuo (Active Learning):
+    # Se a resposta foi excelente (>= 90%), sem erros de português e sem tom negativo:
+    cenario_id = at.get("cenario_id")
+    if (cenario_id and coerencia >= 90 and qtd_erros == 0 
+            and not analise_tom.get("sinais") 
+            and not at.get("regras", {}).get("desvio_ativo")):
+        registrar_resposta_aprendida(
+            cenario_id=cenario_id,
+            etapa=etapa,
+            resposta=resposta,
+            coerencia=coerencia,
+            operador_id=session.get("operador_id"),
+            operador_nome=g.operador["nome"] if hasattr(g, "operador") and g.operador else "Operador"
+        )
 
     agora = time.time()
     semente = at["db_id"] + etapa + at["tentativas_etapa"]

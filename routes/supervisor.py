@@ -6,6 +6,11 @@ from statistics import mean
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, session, url_for, jsonify
 
 from services.calibrador_service import extrair_ancoras, simular_reacao_especialista
+from repositories.aprendizado_repository import (
+    listar_respostas_aprendidas,
+    remover_resposta_aprendida,
+    limpar_respostas_aprendidas_passo,
+)
 
 from repositories.cenario_repository import (
     atualizar_cenario,
@@ -305,12 +310,14 @@ def calibrador_cenario(cenario_id):
     if passo_idx < 0 or passo_idx >= len(cenario["fluxo"]):
         passo_idx = 0
     passo_atual = cenario["fluxo"][passo_idx] if cenario["fluxo"] else None
+    respostas_aprendidas = listar_respostas_aprendidas(cenario_id, passo_idx)
     return render_template(
         "calibrador.html",
         cenario=cenario,
         cenarios=cenarios,
         passo_idx=passo_idx,
         passo_atual=passo_atual,
+        respostas_aprendidas=respostas_aprendidas,
         total_passos=len(cenario["fluxo"])
     )
 
@@ -356,4 +363,32 @@ def calibrador_salvar_passo():
     atualizar_cenario(cenario_id, cenario)
     registrar_auditoria(g.operador["id"], f"calibrou o passo {passo_idx + 1} do cenário \"{cenario['titulo']}\"")
     return jsonify({"sucesso": True, "mensagem": "Passo calibrado e salvo com sucesso."})
+
+
+@bp.route("/calibrador/remover-aprendida", methods=["POST"])
+@requer_supervisor
+def calibrador_remover_aprendida():
+    dados = request.get_json(silent=True) or {}
+    aprendida_id = dados.get("id")
+    if not aprendida_id:
+        return jsonify({"erro": "ID inválido."}), 400
+    sucesso = remover_resposta_aprendida(aprendida_id)
+    if sucesso:
+        registrar_auditoria(g.operador["id"], f"removeu a resposta aprendida ID {aprendida_id}")
+        return jsonify({"sucesso": True})
+    return jsonify({"erro": "Resposta não encontrada."}), 404
+
+
+@bp.route("/calibrador/limpar-aprendidas-passo", methods=["POST"])
+@requer_supervisor
+def calibrador_limpar_aprendidas_passo():
+    dados = request.get_json(silent=True) or {}
+    cenario_id = dados.get("cenario_id")
+    passo_idx = dados.get("passo_idx")
+    if cenario_id is None or passo_idx is None:
+        return jsonify({"erro": "Dados inválidos."}), 400
+    removidas = limpar_respostas_aprendidas_passo(cenario_id, passo_idx)
+    registrar_auditoria(g.operador["id"], f"limpou {removidas} respostas aprendidas do passo {passo_idx + 1} do cenário ID {cenario_id}")
+    return jsonify({"sucesso": True, "removidas": removidas})
+
 
