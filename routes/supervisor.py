@@ -1,10 +1,14 @@
 import csv
+import hmac
 import io
+import time
 from functools import wraps
 from statistics import mean
 
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, session, url_for, jsonify
 
+import config
+from services.calibrador_service import validar_passo_calibrado, validar_respostas_para_extrair
 from services.calibrador_service import extrair_ancoras, simular_reacao_especialista
 from repositories.aprendizado_repository import (
     listar_respostas_aprendidas,
@@ -22,30 +26,92 @@ from repositories.cenario_repository import (
     proxima_ordem,
 )
 from repositories.operador_repository import (
-    PAPEIS,
-    atualizar_senha,
     buscar_operador_por_id,
     definir_ativo,
-    definir_papel,
     listar_auditoria,
     listar_operadores_com_estatisticas,
     registrar_auditoria,
 )
 from repositories.simulacao_repository import listar_simulacoes_do_operador, listar_todas_as_simulacoes
-from services.auth_service import gerar_hash, gerar_senha_temporaria
-from services.cenario_service import MAX_PASSOS, validar_cenario
+from services.auth_service import limitador_supervisor
+from services.cenario_service import MAX_PASSOS, preservar_calibracao, validar_cenario
 from services.conduta_service import REGRAS_PADRAO
 
 bp = Blueprint("supervisor", __name__, url_prefix="/supervisor")
 
 
+def motivo_de_desativacao():
+    """Por que a área do supervisor está desativada (ou None se pode ser usada)."""
+    if not config.SUPERVISOR_USUARIO or not config.SUPERVISOR_SENHA:
+        return "credenciais"
+    if len(config.SUPERVISOR_SENHA) < config.SUPERVISOR_SENHA_MINIMA \
+            or config.SUPERVISOR_SENHA.lower() == config.SUPERVISOR_USUARIO.lower():
+        return "senha_fraca"
+    # O desbloqueio fica no cookie assinado: com a SECRET_KEY padrão ele seria forjável.
+    if config.SECRET_KEY == config.SECRET_KEY_PADRAO:
+        return "chave"
+    return None
+
+
+def supervisor_liberado() -> bool:
+    if motivo_de_desativacao() is not None:
+        return False
+    ate = session.get("supervisor_ate")
+    return isinstance(ate, (int, float)) and ate > time.time()
+
+
 def requer_supervisor(funcao):
     @wraps(funcao)
     def protegida(*args, **kwargs):
-        if not g.operador["e_supervisor"]:
+        if not supervisor_liberado():
+            if request.method == "GET" and not request.is_json:
+                return redirect(url_for("supervisor.entrar"))
             abort(403)
         return funcao(*args, **kwargs)
     return protegida
+
+
+@bp.route("/entrar", methods=["GET", "POST"])
+def entrar():
+    """Libera a área do supervisor com o usuário e a senha definidos no servidor."""
+    motivo = motivo_de_desativacao()
+    if motivo:
+        return render_template("supervisor_entrar.html", desativado=motivo, erro=None,
+                               minimo=config.SUPERVISOR_SENHA_MINIMA), 503
+
+    if supervisor_liberado() and request.method == "GET":
+        return redirect(url_for("supervisor.painel"))
+
+    erro, status = None, 200
+    if request.method == "POST":
+        origem = f"sup|{request.remote_addr}"
+
+        if limitador_supervisor.bloqueado(origem):
+            erro, status = "Muitas tentativas. Aguarde alguns minutos e tente novamente.", 429
+        else:
+            usuario = request.form.get("usuario", "").strip().encode()
+            senha = request.form.get("senha", "").encode()
+            # Os dois são comparados sempre (tempo constante) e a mensagem é a mesma: não revela qual errou.
+            usuario_ok = hmac.compare_digest(usuario, config.SUPERVISOR_USUARIO.encode())
+            senha_ok = hmac.compare_digest(senha, config.SUPERVISOR_SENHA.encode())
+
+            if usuario_ok and senha_ok:
+                limitador_supervisor.limpar(origem)
+                session["supervisor_ate"] = time.time() + config.SUPERVISOR_SESSAO_HORAS * 3600
+                registrar_auditoria(g.operador["id"], "entrou na área do supervisor")
+                return redirect(url_for("supervisor.painel"))
+
+            limitador_supervisor.registrar_falha(origem)
+            erro, status = "Usuário ou senha incorretos.", 401
+
+    return render_template("supervisor_entrar.html", desativado=None, erro=erro,
+                           minimo=config.SUPERVISOR_SENHA_MINIMA), status
+
+
+@bp.route("/sair", methods=["POST"])
+def sair_modo():
+    session.pop("supervisor_ate", None)
+    return redirect(url_for("index"))
 
 
 def _alvo_ou_404(operador_id: int):
@@ -78,7 +144,6 @@ def painel():
         operadores=operadores,
         resumo=resumo,
         auditoria=listar_auditoria(20),
-        senha_gerada=session.pop("senha_temporaria_gerada", None),
         meu_id=g.operador["id"],
     )
 
@@ -98,58 +163,18 @@ def detalhe(operador_id):
     )
 
 
-@bp.route("/operadores/<int:operador_id>/senha", methods=["POST"])
-@requer_supervisor
-def redefinir_senha(operador_id):
-    alvo = _alvo_ou_404(operador_id)
-    recusa = _recusar_se_for_si_mesmo(alvo, "Para trocar a sua própria senha use a página Conta.")
-    if recusa:
-        return recusa
-
-    temporaria = gerar_senha_temporaria()
-    atualizar_senha(alvo["id"], gerar_hash(temporaria), temporaria=True)
-    registrar_auditoria(g.operador["id"], "redefiniu a senha", alvo["id"])
-    session["senha_temporaria_gerada"] = {"nome": alvo["nome"], "usuario": alvo["usuario"], "senha": temporaria}
-    return redirect(url_for("supervisor.painel"))
-
-
 @bp.route("/operadores/<int:operador_id>/ativo", methods=["POST"])
 @requer_supervisor
 def alterar_ativo(operador_id):
     alvo = _alvo_ou_404(operador_id)
-    recusa = _recusar_se_for_si_mesmo(alvo, "Você não pode desativar a sua própria conta.")
+    recusa = _recusar_se_for_si_mesmo(alvo, "Você não pode bloquear o seu próprio nome.")
     if recusa:
         return recusa
 
     ativo = request.form.get("ativo") == "1"
-    if not ativo and alvo["supervisor_fixo"]:
-        flash("Este supervisor é definido na configuração do sistema e não pode ser desativado aqui.", "erro")
-        return redirect(url_for("supervisor.painel"))
-
     definir_ativo(alvo["id"], ativo)
-    registrar_auditoria(g.operador["id"], "reativou a conta" if ativo else "desativou a conta", alvo["id"])
-    flash(f"Conta de {alvo['nome']} {'reativada' if ativo else 'desativada'}.", "ok")
-    return redirect(url_for("supervisor.painel"))
-
-
-@bp.route("/operadores/<int:operador_id>/papel", methods=["POST"])
-@requer_supervisor
-def alterar_papel(operador_id):
-    alvo = _alvo_ou_404(operador_id)
-    recusa = _recusar_se_for_si_mesmo(alvo, "Você não pode alterar o seu próprio papel.")
-    if recusa:
-        return recusa
-
-    papel = request.form.get("papel", "")
-    if papel not in PAPEIS:
-        abort(400)
-    if alvo["supervisor_fixo"]:
-        flash("Este supervisor é definido na configuração do sistema e não pode ser rebaixado aqui.", "erro")
-        return redirect(url_for("supervisor.painel"))
-
-    definir_papel(alvo["id"], papel)
-    registrar_auditoria(g.operador["id"], f"definiu o papel como {papel}", alvo["id"])
-    flash(f"{alvo['nome']} agora é {papel}.", "ok")
+    registrar_auditoria(g.operador["id"], "desbloqueou o nome" if ativo else "bloqueou o nome", alvo["id"])
+    flash(f"Nome de {alvo['nome']} {'desbloqueado' if ativo else 'bloqueado'}.", "ok")
     return redirect(url_for("supervisor.painel"))
 
 
@@ -246,6 +271,10 @@ def _formulario_cenario(cenario):
         }
 
         if not erros:
+            avisos_calibracao = []
+            if cenario is not None:  # não apaga a calibração (âncoras, desvios, respostas aceitas) ao editar
+                dados["fluxo"], avisos_calibracao = preservar_calibracao(cenario["fluxo"], dados["fluxo"])
+
             if cenario is None:
                 cenario_id = criar_cenario(dados, criado_por=g.operador["id"])
                 registrar_auditoria(g.operador["id"], f"criou o cenário \"{dados['titulo']}\"")
@@ -254,7 +283,7 @@ def _formulario_cenario(cenario):
                 atualizar_cenario(cenario_id, dados)
                 registrar_auditoria(g.operador["id"], f"editou o cenário \"{dados['titulo']}\"")
             flash("Cenário salvo. Simulações já em andamento não são afetadas.", "ok")
-            for aviso in avisos:
+            for aviso in avisos_calibracao + avisos:
                 flash(aviso, "aviso")
             return redirect(url_for("supervisor.cenarios"))
         status = 400
@@ -286,6 +315,13 @@ def cenario_ativo(cenario_id):
 
 # ---------------------------------------------------------------- calibrador de processo (modo especialista)
 
+def _inteiro_ou(valor, padrao):
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        return padrao
+
+
 @bp.route("/calibrador")
 @requer_supervisor
 def calibrador():
@@ -293,9 +329,7 @@ def calibrador():
     if not cenarios:
         flash("Nenhum cenário cadastrado para calibração.", "aviso")
         return redirect(url_for("supervisor.cenarios"))
-    cenario_id = request.args.get("cenario_id")
-    if not cenario_id:
-        cenario_id = cenarios[0]["id"]
+    cenario_id = _inteiro_ou(request.args.get("cenario_id"), None) or cenarios[0]["id"]
     return redirect(url_for("supervisor.calibrador_cenario", cenario_id=cenario_id))
 
 
@@ -306,7 +340,7 @@ def calibrador_cenario(cenario_id):
     if cenario is None:
         abort(404)
     cenarios = listar_cenarios()
-    passo_idx = int(request.args.get("passo", 0))
+    passo_idx = _inteiro_ou(request.args.get("passo"), 0)
     if passo_idx < 0 or passo_idx >= len(cenario["fluxo"]):
         passo_idx = 0
     passo_atual = cenario["fluxo"][passo_idx] if cenario["fluxo"] else None
@@ -322,42 +356,74 @@ def calibrador_cenario(cenario_id):
     )
 
 
+def _json_ou_400():
+    dados = request.get_json(silent=True)
+    return dados if isinstance(dados, dict) else None
+
+
+def _inteiro(valor):
+    """int de verdade (True/False, textos e decimais não valem)."""
+    return valor if isinstance(valor, int) and not isinstance(valor, bool) else None
+
+
+def _erro_json(mensagem, status=400, erros=None):
+    corpo = {"erro": mensagem}
+    if erros:
+        corpo["erros"] = erros
+    return jsonify(corpo), status
+
+
 @bp.route("/calibrador/extrair-ancoras", methods=["POST"])
 @requer_supervisor
 def calibrador_extrair_ancoras():
-    dados = request.get_json(silent=True) or {}
-    respostas = dados.get("respostas", [])
-    ancoras = extrair_ancoras(respostas)
-    return jsonify({"ancoras": ancoras})
+    dados = _json_ou_400()
+    if dados is None:
+        return _erro_json("Requisição inválida.")
+    respostas, erros = validar_respostas_para_extrair(dados.get("respostas"))
+    if erros:
+        return _erro_json(erros[0], erros=erros)
+    return jsonify({"ancoras": extrair_ancoras(respostas)})
 
 
 @bp.route("/calibrador/simular-resposta", methods=["POST"])
 @requer_supervisor
 def calibrador_simular_resposta():
-    dados = request.get_json(silent=True) or {}
-    resposta_teste = dados.get("resposta_teste", "")
-    passo = dados.get("passo", {})
-    resultado = simular_reacao_especialista(resposta_teste, passo)
-    return jsonify(resultado)
+    dados = _json_ou_400()
+    if dados is None:
+        return _erro_json("Requisição inválida.")
+
+    resposta_teste = dados.get("resposta_teste")
+    if not isinstance(resposta_teste, str) or not resposta_teste.strip() or len(resposta_teste) > 1000:
+        return _erro_json("A resposta de teste deve ter texto (até 1000 caracteres).")
+
+    passo, erros = validar_passo_calibrado(dados.get("passo"))
+    if erros:
+        return _erro_json(erros[0], erros=erros)
+    return jsonify(simular_reacao_especialista(resposta_teste, passo))
 
 
 @bp.route("/calibrador/salvar-passo", methods=["POST"])
 @requer_supervisor
 def calibrador_salvar_passo():
-    dados = request.get_json(silent=True) or {}
-    cenario_id = dados.get("cenario_id")
-    passo_idx = dados.get("passo_idx")
-    passo_calibrado = dados.get("passo")
+    dados = _json_ou_400()
+    if dados is None:
+        return _erro_json("Requisição inválida.")
 
-    if cenario_id is None or passo_idx is None or not passo_calibrado:
-        return jsonify({"erro": "Dados inválidos."}), 400
+    cenario_id = _inteiro(dados.get("cenario_id"))
+    passo_idx = _inteiro(dados.get("passo_idx"))
+    if cenario_id is None or passo_idx is None:
+        return _erro_json("Cenário ou passo inválido.")
+
+    passo_calibrado, erros = validar_passo_calibrado(dados.get("passo"))
+    if erros:
+        return _erro_json("O passo não foi salvo: " + erros[0], erros=erros)
 
     cenario = buscar_cenario(cenario_id)
     if cenario is None:
-        return jsonify({"erro": "Cenário não encontrado."}), 404
+        return _erro_json("Cenário não encontrado.", 404)
 
     if passo_idx < 0 or passo_idx >= len(cenario["fluxo"]):
-        return jsonify({"erro": "Índice de passo inválido."}), 400
+        return _erro_json("Índice de passo inválido.")
 
     cenario["fluxo"][passo_idx] = passo_calibrado
     atualizar_cenario(cenario_id, cenario)

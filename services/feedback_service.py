@@ -145,6 +145,16 @@ def feedback_final(simulacao: dict, anterior: dict = None) -> dict:
                 "prefira dar uma posição parcial ao cliente antes de pedir outro momento."
             )
             break
+    cometidos = [(d["titulo"], v) for d in detalhes for v in d.get("desvios", [])]
+    if cometidos:
+        pontos = "; ".join(f"{v['descricao']}" for _, v in cometidos[:3])
+        partes.append(f"Pontos de atenção do procedimento: {pontos}.")
+        fontes = []
+        for _, v in cometidos:
+            if v.get("fonte") and v["fonte"] not in fontes:
+                fontes.append(v["fonte"])
+        if fontes:
+            partes.append("Fonte: " + "; ".join(fontes[:2]) + ".")
     if simulacao["total_erros"]:
         partes.append(f"Foram {simulacao['total_erros']} erro(s) de português; revise antes de enviar.")
     if any(d.get("status") == "Encerrado pelo cliente" for d in detalhes):

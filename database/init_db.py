@@ -192,9 +192,35 @@ def init_db():
 
     garantir_colunas(cursor)
     semear_cenarios(cursor)
+    atualizar_cenario_pix(cursor)
 
     conn.commit()
     conn.close()
+
+
+def atualizar_cenario_pix(cursor):
+    """
+    Bancos criados antes da calibração do Pix (Banco Central/Bradesco) recebem o roteiro novo, mas SÓ se o
+    cenário continua exatamente como foi semeado. Se um supervisor já editou, nada é sobrescrito.
+    """
+    import json
+    from datetime import datetime, timezone
+
+    from data.calibracao_pix import FLUXO_PIX_BLOQUEIO_CAUTELAR
+    from data.migracoes_cenarios import FLUXO_PIX_ANTERIOR, TITULO_PIX
+
+    linhas = cursor.execute("SELECT id, fluxo_json FROM cenarios WHERE titulo = ?", (TITULO_PIX,)).fetchall()
+    agora = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    for linha in linhas:
+        try:
+            atual = json.loads(linha["fluxo_json"])
+        except (TypeError, ValueError):
+            continue
+        if atual == FLUXO_PIX_ANTERIOR:
+            cursor.execute(
+                "UPDATE cenarios SET fluxo_json = ?, atualizado_em = ? WHERE id = ?",
+                (json.dumps(FLUXO_PIX_BLOQUEIO_CAUTELAR, ensure_ascii=False), agora, linha["id"]),
+            )
 
 
 def semear_cenarios(cursor):

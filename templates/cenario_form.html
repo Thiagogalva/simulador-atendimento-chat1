@@ -37,7 +37,8 @@
     </fieldset>
 
     <h2>Passos da conversa</h2>
-    <p class="texto-auxiliar">Cada passo é uma fala do cliente e a resposta ideal do operador (até {{ max_passos }} passos). Passos vazios são ignorados.</p>
+    <p class="texto-auxiliar">Cada passo é uma fala do cliente e a resposta ideal do operador (até {{ max_passos }} passos). Passos vazios são ignorados.
+        A calibração feita no Calibrador (âncoras, desvios e respostas aceitas) é mantida enquanto a fala do cliente do passo não mudar.</p>
 
     <div id="passos">
     {% for p in valores.passos %}

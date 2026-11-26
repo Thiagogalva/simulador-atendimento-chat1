@@ -15,6 +15,7 @@ PALAVRAS_PERMITIDAS = {
 # e não conhece vocabulário comum do atendimento bancário brasileiro. Estas palavras evitam
 # marcar como erro termos corretos em pt-BR.
 PALAVRAS_PT_BR_EXTRAS = {
+    "app", "apps",
     "mail", "time", "times", "pix",
     "registrada", "registradas", "registrado", "registrados", "registrar", "registrando", "registrei",
     "liberação", "liberacao", "liberações", "liberacoes", "liberar", "liberado", "liberada",

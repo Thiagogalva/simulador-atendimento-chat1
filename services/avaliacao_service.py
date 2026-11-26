@@ -109,6 +109,7 @@ def calcular_nota(at: dict) -> int:
     bonus_tempo = at["media_tempo"]
     penalidade_erros = at["total_erros"] * 5
     penalidade_cliente = 20 if at.get("encerrado_por_cliente") else 0
+    penalidade_desvios = min(15, 5 * len((at.get("regras") or {}).get("desvios_cometidos", [])))
 
-    nota = base + bonus_empatia + bonus_tempo - penalidade_erros - penalidade_cliente
+    nota = base + bonus_empatia + bonus_tempo - penalidade_erros - penalidade_cliente - penalidade_desvios
     return max(0, min(100, round(nota)))

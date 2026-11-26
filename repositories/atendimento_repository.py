@@ -37,40 +37,44 @@ def inicializar_atendimentos_usuario(usuario_uuid: str, modo: str = "avaliacao")
     conn = get_connection()
     cursor = conn.cursor()
 
-    for indice, cenario in enumerate(cenarios):
-        primeiro_passo = cenario["fluxo"][0]
+    try:
+        for indice, cenario in enumerate(cenarios):
+            primeiro_passo = cenario["fluxo"][0]
 
-        atendimento_db_id = cursor.inserir("""
-            INSERT INTO atendimentos (
-                usuario_uuid, id_publico, titulo, fluxo_json, etapa_atual,
-                total_erros, total_respostas, media_coerencia, media_empatia, media_tempo,
-                resposta_esperada, finalizado, bloqueado_tempo, ultimo_tempo_backend,
-                modo, palavras_criticas_json, cenario_id, regras_json
-            ) VALUES (?, ?, ?, ?, 0, 0, 0, 0, 0, 0, ?, 0, 0, NULL, ?, ?, ?, ?)
-        """, (
-            usuario_uuid,
-            indice,
-            cenario["titulo"],
-            json.dumps(cenario["fluxo"], ensure_ascii=False),
-            primeiro_passo["resposta_esperada"],
-            modo,
-            json.dumps(cenario["palavras_criticas"], ensure_ascii=False),
-            cenario["id"],
-            json.dumps(cenario["regras"], ensure_ascii=False),
-        ))
+            atendimento_db_id = cursor.inserir("""
+                INSERT INTO atendimentos (
+                    usuario_uuid, id_publico, titulo, fluxo_json, etapa_atual,
+                    total_erros, total_respostas, media_coerencia, media_empatia, media_tempo,
+                    resposta_esperada, finalizado, bloqueado_tempo, ultimo_tempo_backend,
+                    modo, palavras_criticas_json, cenario_id, regras_json
+                ) VALUES (?, ?, ?, ?, 0, 0, 0, 0, 0, 0, ?, 0, 0, NULL, ?, ?, ?, ?)
+            """, (
+                usuario_uuid,
+                indice,
+                cenario["titulo"],
+                json.dumps(cenario["fluxo"], ensure_ascii=False),
+                primeiro_passo["resposta_esperada"],
+                modo,
+                json.dumps(cenario["palavras_criticas"], ensure_ascii=False),
+                cenario["id"],
+                json.dumps(cenario["regras"], ensure_ascii=False),
+            ))
 
-        cursor.execute("""
-            INSERT INTO mensagens (atendimento_id, tipo, texto, criado_em)
-            VALUES (?, ?, ?, ?)
-        """, (
-            atendimento_db_id,
-            "cliente",
-            primeiro_passo["cliente"],
-            datetime.now().isoformat()
-        ))
-
-    conn.commit()
-    conn.close()
+            cursor.execute("""
+                INSERT INTO mensagens (atendimento_id, tipo, texto, criado_em)
+                VALUES (?, ?, ?, ?)
+            """, (
+                atendimento_db_id,
+                "cliente",
+                primeiro_passo["cliente"],
+                datetime.now().isoformat()
+            ))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
     return len(cenarios)
 
 def montar_atendimento_dict(row, cursor, simulacao_iniciada_em):
