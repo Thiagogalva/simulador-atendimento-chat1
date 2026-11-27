@@ -193,9 +193,38 @@ def init_db():
     garantir_colunas(cursor)
     semear_cenarios(cursor)
     atualizar_cenario_pix(cursor)
+    atualizar_cenarios_base(cursor)
 
     conn.commit()
     conn.close()
+
+
+def atualizar_cenarios_base(cursor):
+    """
+    Garante a separação clara entre Cesta de Serviços, Pix e Bloqueio de Conta em bancos existentes,
+    renomeando e ajustando os cenários originais que misturavam os temas.
+    """
+    import json
+    from datetime import datetime, timezone
+    from data.base_atendimentos import BASE_ATENDIMENTOS
+
+    agora = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    # Cenário 0: "Tarifa / estorno" -> "Tarifa / cesta de serviços"
+    linhas_0 = cursor.execute("SELECT id, titulo, fluxo_json FROM cenarios WHERE titulo = ?", ("Tarifa / estorno",)).fetchall()
+    for linha in linhas_0:
+        cursor.execute(
+            "UPDATE cenarios SET titulo = ?, fluxo_json = ?, atualizado_em = ? WHERE id = ?",
+            (BASE_ATENDIMENTOS[0]["titulo"], json.dumps(BASE_ATENDIMENTOS[0]["fluxo"], ensure_ascii=False), agora, linha["id"]),
+        )
+
+    # Cenário 2: "Conta bloqueada / Pix indisponível" -> "Conta bloqueada / movimentação indisponível"
+    linhas_2 = cursor.execute("SELECT id, titulo, fluxo_json FROM cenarios WHERE titulo = ?", ("Conta bloqueada / Pix indisponível",)).fetchall()
+    for linha in linhas_2:
+        cursor.execute(
+            "UPDATE cenarios SET titulo = ?, fluxo_json = ?, atualizado_em = ? WHERE id = ?",
+            (BASE_ATENDIMENTOS[2]["titulo"], json.dumps(BASE_ATENDIMENTOS[2]["fluxo"], ensure_ascii=False), agora, linha["id"]),
+        )
 
 
 def atualizar_cenario_pix(cursor):

@@ -107,8 +107,10 @@ FRASES_CHAVE = [
 
 PALAVRAS_CRITICAS = {
     "tarifa / estorno": ["análise", "prazo", "estorno", "contestação"],
+    "tarifa / cesta de serviços": ["análise", "prazo", "estorno", "contestação"],
     "pix com bloqueio cautelar": ["bloqueio", "análise", "segurança", "prazo"],
-    "conta bloqueada / pix indisponível": ["bloqueio", "setor", "solicitação", "contato"]
+    "conta bloqueada / pix indisponível": ["bloqueio", "setor", "solicitação", "contato"],
+    "conta bloqueada / movimentação indisponível": ["bloqueio", "setor", "solicitação", "contato"],
 }
 
 PALAVRAS_EMPATICAS = [

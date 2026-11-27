@@ -37,3 +37,12 @@ NOMES_NOVOS_POR_HORA = int(os.environ.get("NOMES_NOVOS_POR_HORA", "30") or 30)
 
 # Cookies de sessão: Lax contra CSRF; Secure quando servido por HTTPS (Vercel ou SESSION_COOKIE_SECURE=1).
 SESSION_COOKIE_SECURE = bool(os.environ.get("VERCEL")) or os.environ.get("SESSION_COOKIE_SECURE") == "1"
+
+# IA generativa gratuita (opcional) para auxílio ao supervisor na calibração de roteiros.
+# Suporta Google Gemini (gratuito em aistudio.google.com), Groq, Ollama local ou provedores compatíveis com OpenAI.
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+LLM_API_KEY = os.environ.get("LLM_API_KEY", GEMINI_API_KEY).strip()
+LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai").rstrip("/")
+LLM_MODEL = os.environ.get("LLM_MODEL", "gemini-1.5-flash")
+LLM_TIMEOUT = int(os.environ.get("LLM_TIMEOUT", "20") or 20)
+

@@ -3,14 +3,14 @@ from data.calibracao_pix import FLUXO_PIX_BLOQUEIO_CAUTELAR
 BASE_ATENDIMENTOS = [
     {
         "id": 0,
-        "titulo": "Tarifa / estorno",
+        "titulo": "Tarifa / cesta de serviços",
         "fluxo": [
             {
-                "cliente": "Abri uma contestação sobre um valor cobrado na minha conta e ainda não tive retorno.",
+                "cliente": "Abri uma contestação sobre um valor cobrado de cesta de serviços na minha conta e ainda não tive retorno.",
                 "resposta_esperada": "Entendo a sua situação. Vou te explicar como está o andamento da análise e o prazo previsto para retorno."
             },
             {
-                "cliente": "No extrato ainda não aparece nada.",
+                "cliente": "No extrato ainda não aparece o estorno da tarifa.",
                 "resposta_esperada": "Nesse caso, a análise ainda pode estar dentro do prazo. Como a solicitação foi registrada recentemente, o retorno pode levar até cinco dias úteis."
             },
             {
@@ -38,10 +38,10 @@ BASE_ATENDIMENTOS = [
     },
     {
         "id": 2,
-        "titulo": "Conta bloqueada / Pix indisponível",
+        "titulo": "Conta bloqueada / movimentação indisponível",
         "fluxo": [
             {
-                "cliente": "Não consigo fazer Pix. Está dando erro.",
+                "cliente": "Não consigo movimentar minha conta. Está dando erro.",
                 "resposta_esperada": "Entendi. Vou verificar o que está acontecendo na sua conta. Peço só um momento, por gentileza."
             },
             {

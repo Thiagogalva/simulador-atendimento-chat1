@@ -8,8 +8,18 @@ from statistics import mean
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, session, url_for, jsonify
 
 import config
-from services.calibrador_service import validar_passo_calibrado, validar_respostas_para_extrair
-from services.calibrador_service import extrair_ancoras, simular_reacao_especialista
+from services.calibrador_service import (
+    extrair_ancoras,
+    simular_reacao_especialista,
+    validar_passo_calibrado,
+    validar_respostas_para_extrair,
+)
+from services.ia_sugestao_service import (
+    ia_disponivel,
+    status_ia,
+    sugerir_calibracao_passo,
+    IAIndisponivelErro,
+)
 from repositories.aprendizado_repository import (
     listar_respostas_aprendidas,
     remover_resposta_aprendida,
@@ -352,7 +362,8 @@ def calibrador_cenario(cenario_id):
         passo_idx=passo_idx,
         passo_atual=passo_atual,
         respostas_aprendidas=respostas_aprendidas,
-        total_passos=len(cenario["fluxo"])
+        total_passos=len(cenario["fluxo"]),
+        ia_info=status_ia(),
     )
 
 
@@ -456,5 +467,35 @@ def calibrador_limpar_aprendidas_passo():
     removidas = limpar_respostas_aprendidas_passo(cenario_id, passo_idx)
     registrar_auditoria(g.operador["id"], f"limpou {removidas} respostas aprendidas do passo {passo_idx + 1} do cenário ID {cenario_id}")
     return jsonify({"sucesso": True, "removidas": removidas})
+
+
+@bp.route("/calibrador/status-ia", methods=["GET"])
+@requer_supervisor
+def calibrador_status_ia():
+    return jsonify(status_ia())
+
+
+@bp.route("/calibrador/sugerir-ia", methods=["POST"])
+@requer_supervisor
+def calibrador_sugerir_ia():
+    dados = _json_ou_400()
+    if dados is None:
+        return _erro_json("Requisição inválida.")
+
+    cenario_titulo = str(dados.get("cenario_titulo") or "").strip()
+    cliente_fala = str(dados.get("cliente_fala") or "").strip()
+    resposta_base = str(dados.get("resposta_base") or "").strip()
+
+    if not cliente_fala and not resposta_base:
+        return _erro_json("Informe a fala do cliente ou uma resposta esperada base.")
+
+    try:
+        resultado = sugerir_calibracao_passo(cenario_titulo, cliente_fala, resposta_base)
+        return jsonify(resultado)
+    except IAIndisponivelErro as e:
+        return jsonify({"sucesso": False, "erro": e.mensagem, "motivo": e.motivo}), 400
+    except Exception as e:
+        return jsonify({"sucesso": False, "erro": f"Erro ao processar sugestão com IA: {str(e)}"}), 500
+
 
 

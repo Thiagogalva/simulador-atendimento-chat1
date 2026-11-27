@@ -129,7 +129,8 @@ ENDPOINTS_PUBLICOS = {"auth.identificar", "static"}
 ENDPOINTS_JSON = {
     "responder", "dica", "feedback", "painel.finalizar", "painel.feedback_final",
     "supervisor.calibrador_extrair_ancoras", "supervisor.calibrador_simular_resposta", "supervisor.calibrador_salvar_passo",
-    "supervisor.calibrador_remover_aprendida", "supervisor.calibrador_limpar_aprendidas_passo"
+    "supervisor.calibrador_remover_aprendida", "supervisor.calibrador_limpar_aprendidas_passo",
+    "supervisor.calibrador_sugerir_ia"
 }
 
 

@@ -45,6 +45,70 @@
             <textarea id="passo-cliente" rows="3" style="width:100%; box-sizing:border-box; padding:10px; border-radius:8px; border:1px solid #c9d0db; font-size:14px; resize:vertical;">{{ passo_atual.cliente if passo_atual else '' }}</textarea>
         </section>
 
+        <!-- Copiloto IA (Gratuito / Gemini) -->
+        <section class="cartao" style="background:#f4f9ff; border:1px solid #b8daff; border-radius:10px; padding:14px; margin-bottom:18px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div>
+                    <h2 style="margin:0; font-size:16px; color:#0b4d9c; display:flex; align-items:center; gap:8px;">
+                        ✨ Copiloto IA (Gemini / Gratuito)
+                        {% if ia_info and ia_info.disponivel %}
+                        <span style="font-size:11px; background:#e8f5e9; color:#2e7d32; border:1px solid #a5d6a7; border-radius:12px; padding:2px 8px; font-weight:normal;">
+                            Ativo ({{ ia_info.provedor }}: {{ ia_info.modelo }})
+                        </span>
+                        {% else %}
+                        <span style="font-size:11px; background:#fff3e0; color:#e65100; border:1px solid #ffcc80; border-radius:12px; padding:2px 8px; font-weight:normal;">
+                            Chave opcional não configurada
+                        </span>
+                        {% endif %}
+                    </h2>
+                    <p class="texto-auxiliar" style="margin:4px 0 0 0; font-size:12px;">
+                        Gere automaticamente variações aceitas de resposta, conceitos-âncora e desvios operacionais para esta etapa.
+                    </p>
+                </div>
+                <button type="button" class="botao-primario" id="btn-ia-sugerir" onclick="sugerirComIA()" style="background:#1a73e8; font-size:13px; padding:8px 14px; display:inline-flex; align-items:center; gap:6px;">
+                    ✨ Sugerir com IA
+                </button>
+            </div>
+
+            <div id="ia-alerta" style="display:none; margin-top:10px; padding:10px; border-radius:6px; font-size:13px;"></div>
+
+            <div id="ia-box-sugestoes" style="display:none; margin-top:12px; background:#ffffff; border:1px solid #d2e3fc; border-radius:8px; padding:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; border-bottom:1px solid #eef3fc; padding-bottom:6px;">
+                    <strong style="color:#0b4d9c; font-size:13px;">Sugestões Geradas pela IA:</strong>
+                    <button type="button" class="botao-pequeno" onclick="aplicarTudoIA()" style="background:#2e7d32; color:white;">
+                        🚀 Aplicar Tudo na Etapa
+                    </button>
+                </div>
+
+                <!-- Variações Aceitas -->
+                <div style="margin-bottom:10px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-size:12px; font-weight:bold; color:#444;">Variações de Resposta Aceitas:</span>
+                        <button type="button" class="botao-pequeno" onclick="aplicarRespostasIA()">+ Aplicar Respostas</button>
+                    </div>
+                    <ul id="ia-lista-respostas" style="margin:4px 0 0 16px; padding:0; font-size:13px; color:#333;"></ul>
+                </div>
+
+                <!-- Âncoras -->
+                <div style="margin-bottom:10px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-size:12px; font-weight:bold; color:#444;">Conceitos-Âncora Essenciais:</span>
+                        <button type="button" class="botao-pequeno" onclick="aplicarAncorasIA()">+ Aplicar Âncoras</button>
+                    </div>
+                    <div id="ia-lista-ancoras" style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;"></div>
+                </div>
+
+                <!-- Desvios -->
+                <div>
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-size:12px; font-weight:bold; color:#444;">Desvios e Gatilhos de Reorientação:</span>
+                        <button type="button" class="botao-pequeno" onclick="aplicarDesviosIA()">+ Aplicar Desvios</button>
+                    </div>
+                    <ul id="ia-lista-desvios" style="margin:4px 0 0 16px; padding:0; font-size:13px; color:#333;"></ul>
+                </div>
+            </div>
+        </section>
+
         <!-- 2. Padrão Ouro (Respostas Modelo) -->
         <section class="cartao">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
@@ -584,6 +648,114 @@ function limparTodasAprendidas() {
         console.error(err);
         alert("Erro ao limpar respostas.");
     });
+}
+
+// ---------------------------------------------------- Copiloto IA (Gemini / Gratuito)
+let sugestoesIACache = null;
+
+function sugerirComIA() {
+    const falaCliente = document.getElementById("passo-cliente").value.trim();
+    const respostaPrincipal = document.getElementById("resposta-principal").value.trim();
+    const btn = document.getElementById("btn-ia-sugerir");
+    const alerta = document.getElementById("ia-alerta");
+    const box = document.getElementById("ia-box-sugestoes");
+
+    if (!falaCliente && !respostaPrincipal) {
+        alert("Preencha ao menos a fala do cliente ou a resposta esperada para a IA gerar sugestões.");
+        return;
+    }
+
+    btn.disabled = true;
+    btn.innerText = "⏳ Consultando IA...";
+    alerta.style.display = "none";
+    box.style.display = "none";
+
+    fetch("{{ url_for('supervisor.calibrador_sugerir_ia') }}", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": CSRF_TOKEN
+        },
+        body: JSON.stringify({
+            cenario_titulo: {{ cenario.titulo | tojson }},
+            cliente_fala: falaCliente,
+            resposta_base: respostaPrincipal
+        })
+    })
+    .then(r => r.json().then(dados => ({ status: r.status, dados })))
+    .then(({ status, dados }) => {
+        btn.disabled = false;
+        btn.innerText = "✨ Sugerir com IA";
+
+        if (status !== 200 || !dados.sucesso) {
+            alerta.style.display = "block";
+            alerta.style.background = "#fff3e0";
+            alerta.style.border = "1px solid #ffe0b2";
+            alerta.style.color = "#d84315";
+            if (dados.motivo === "nao_configurado") {
+                alerta.innerHTML = `<strong>IA não configurada:</strong> ${escaparHtml(dados.erro)}<br><small style="color:#555;">Você pode definir a variável de ambiente <code>GEMINI_API_KEY</code> no servidor (chave gratuita no Google AI Studio) para usar este recurso.</small>`;
+            } else {
+                alerta.innerHTML = `<strong>Aviso:</strong> ${escaparHtml(dados.erro || "Não foi possível gerar sugestões.")}`;
+            }
+            return;
+        }
+
+        sugestoesIACache = dados;
+        renderizarSugestoesIA(dados);
+        box.style.display = "block";
+    })
+    .catch(err => {
+        console.error(err);
+        btn.disabled = false;
+        btn.innerText = "✨ Sugerir com IA";
+        alerta.style.display = "block";
+        alerta.style.background = "#ffebee";
+        alerta.style.border = "1px solid #ffcdd2";
+        alerta.style.color = "#c62828";
+        alerta.innerText = "Falha ao conectar com o servidor para sugestões da IA.";
+    });
+}
+
+function renderizarSugestoesIA(dados) {
+    const listaResp = document.getElementById("ia-lista-respostas");
+    const listaAnc = document.getElementById("ia-lista-ancoras");
+    const listaDesv = document.getElementById("ia-lista-desvios");
+
+    listaResp.innerHTML = (dados.respostas_aceitas || []).map(r => `<li>${escaparHtml(r)}</li>`).join("") || "<em>Nenhuma variação sugerida.</em>";
+    listaAnc.innerHTML = (dados.ancoras || []).map(a => `<span style="background:#e8eaf6; color:#283593; padding:2px 8px; border-radius:10px; font-size:12px;">${escaparHtml(a)}</span>`).join("") || "<em>Nenhuma âncora sugerida.</em>";
+    listaDesv.innerHTML = (dados.desvios || []).map(d => `<li><strong>${escaparHtml(d.descricao)}</strong>: Cliente pergunta <em>"${escaparHtml(d.reforco_cliente)}"</em></li>`).join("") || "<em>Nenhum desvio sugerido.</em>";
+}
+
+function aplicarRespostasIA() {
+    if (!sugestoesIACache || !sugestoesIACache.respostas_aceitas) return;
+    sugestoesIACache.respostas_aceitas.forEach(resp => {
+        adicionarRespostaAceita();
+        const campos = document.querySelectorAll(".campo-resposta-aceita");
+        if (campos.length > 0) {
+            campos[campos.length - 1].value = resp;
+        }
+    });
+}
+
+function aplicarAncorasIA() {
+    if (!sugestoesIACache || !sugestoesIACache.ancoras) return;
+    sugestoesIACache.ancoras.forEach(anc => {
+        adicionarBadgeAncora(anc);
+    });
+}
+
+function aplicarDesviosIA() {
+    if (!sugestoesIACache || !sugestoesIACache.desvios) return;
+    sugestoesIACache.desvios.forEach(desv => {
+        adicionarDesvio(desv);
+    });
+}
+
+function aplicarTudoIA() {
+    aplicarRespostasIA();
+    aplicarAncorasIA();
+    aplicarDesviosIA();
+    alert("Todas as sugestões da IA foram aplicadas neste passo! Revise os campos e clique em 'Salvar Calibração'.");
 }
 </script>
 {% endblock %}
